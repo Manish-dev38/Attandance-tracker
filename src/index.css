@@ -28,7 +28,7 @@ button, input, select, textarea { font: inherit; }
 button { cursor: pointer; }
 input, select, textarea { color-scheme: dark; }
 
-.safe-bottom { padding-bottom: calc(5.5rem + env(safe-area-inset-bottom)); }
+.safe-bottom { padding-bottom: calc(0.5rem + env(safe-area-inset-bottom)); }
 .card { @apply rounded-2xl border border-line bg-panel p-4; }
 .btn { @apply inline-flex items-center justify-center gap-2 rounded-xl px-4 py-2.5 font-medium transition-colors; }
 .btn-primary { @apply bg-accent text-black hover:bg-accent2; }

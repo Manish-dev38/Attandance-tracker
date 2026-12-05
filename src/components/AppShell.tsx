@@ -78,12 +78,12 @@ export function AppShell({ children }: { children: ReactNode }) {
       <nav className="safe-bottom fixed inset-x-0 bottom-0 z-40 flex border-t border-line bg-panel/95 px-1 pt-1 backdrop-blur lg:hidden">
         {primary.map((item) => (
           <NavLink key={item.to} to={item.to} end={item.to === '/'} className={({ isActive }) =>
-            `flex flex-1 flex-col items-center gap-0.5 rounded-xl py-2 text-[10px] ${isActive ? 'text-accent' : 'muted'}`
+            `flex flex-1 flex-col items-center gap-1 rounded-xl py-2 text-xs font-medium ${isActive ? 'text-accent' : 'muted'}`
           }>
             <span className="text-lg leading-none">{item.icon}</span>{item.label}
           </NavLink>
         ))}
-        <button onClick={() => setMoreOpen(true)} className={`flex flex-1 flex-col items-center gap-0.5 rounded-xl py-2 text-[10px] ${inMore ? 'text-accent' : 'muted'}`}>
+        <button onClick={() => setMoreOpen(true)} className={`flex flex-1 flex-col items-center gap-1 rounded-xl py-2 text-xs font-medium ${inMore ? 'text-accent' : 'muted'}`}>
           <span className="text-lg leading-none">⋯</span>More
         </button>
       </nav>
