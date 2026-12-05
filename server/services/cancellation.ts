@@ -1,5 +1,5 @@
-import { query, transaction } from '../db'
-import { pendingClosureDates, weekdayFromDateKey } from '../../shared/time'
+import { query, transaction } from '../db.js'
+import { pendingClosureDates, weekdayFromDateKey } from '../../shared/time.js'
 
 export type CancellationTrigger = 'cron' | 'catchup' | 'manual' | 'day-close'
 

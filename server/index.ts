@@ -2,7 +2,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import cookieParser from 'cookie-parser'
 import express from 'express'
-import { api } from './routes'
+import { api } from './routes.js'
 
 export const app = express()
 

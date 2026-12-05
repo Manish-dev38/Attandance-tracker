@@ -1,6 +1,6 @@
 import { Router, type RequestHandler } from 'express'
-import { calculateSubject, overallPercentage } from '../shared/calculations'
-import { istDateKey } from '../shared/time'
+import { calculateSubject, overallPercentage } from '../shared/calculations.js'
+import { istDateKey } from '../shared/time.js'
 import {
   createSession,
   hashPassword,
@@ -8,8 +8,8 @@ import {
   requireAuth,
   sessionCookie,
   verifyPassword,
-} from './auth'
-import { query } from './db'
+} from './auth.js'
+import { query } from './db.js'
 import {
   closeDay,
   dailySummaries,
@@ -18,9 +18,9 @@ import {
   history,
   updateAttendance,
   upsertAttendance,
-} from './services/attendance'
-import { cancelScheduledPeriods, listAudit, runCatchup } from './services/cancellation'
-import { attendanceCsv, backupJson, importAttendanceCsv, restoreBackup, subjectsCsv } from './services/data'
+} from './services/attendance.js'
+import { cancelScheduledPeriods, listAudit, runCatchup } from './services/cancellation.js'
+import { attendanceCsv, backupJson, importAttendanceCsv, restoreBackup, subjectsCsv } from './services/data.js'
 import {
   calculationInput,
   createSubject,
@@ -28,7 +28,7 @@ import {
   getSubject,
   listSubjects,
   updateSubject,
-} from './services/subjects'
+} from './services/subjects.js'
 import {
   attendanceSchema,
   attendanceUpdateSchema,
@@ -42,7 +42,7 @@ import {
   subjectSchema,
   subjectPatchSchema,
   timetableSchema,
-} from './validation'
+} from './validation.js'
 import { z } from 'zod'
 
 export const api = Router()

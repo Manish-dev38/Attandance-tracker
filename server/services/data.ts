@@ -1,6 +1,6 @@
-import { query } from '../db'
-import { history, upsertAttendance } from './attendance'
-import { listSubjects } from './subjects'
+import { query } from '../db.js'
+import { history, upsertAttendance } from './attendance.js'
+import { listSubjects } from './subjects.js'
 
 function escapeCell(value: unknown): string {
   const text = value === null || value === undefined ? '' : String(value)

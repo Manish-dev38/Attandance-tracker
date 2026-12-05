@@ -1,5 +1,5 @@
-import { calculateSubject, type CalculationInput, type SubjectCalculation } from '../../shared/calculations'
-import { num, query } from '../db'
+import { calculateSubject, type CalculationInput, type SubjectCalculation } from '../../shared/calculations.js'
+import { num, query } from '../db.js'
 
 export interface SubjectRow {
   id: string

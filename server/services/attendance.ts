@@ -1,7 +1,7 @@
 import type pg from 'pg'
-import { weekdayFromDateKey } from '../../shared/time'
-import { query, transaction } from '../db'
-import { cancelScheduledPeriods } from './cancellation'
+import { weekdayFromDateKey } from '../../shared/time.js'
+import { query, transaction } from '../db.js'
+import { cancelScheduledPeriods } from './cancellation.js'
 
 export interface AttendanceRow {
   id: string

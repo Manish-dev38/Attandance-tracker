@@ -1,6 +1,6 @@
 import crypto from 'node:crypto'
 import type { NextFunction, Request, Response } from 'express'
-import { query } from './db'
+import { query } from './db.js'
 
 export interface AuthUser {
   id: string
@@ -82,7 +82,7 @@ async function maybeCatchUp() {
   if (Date.now() - lastCatchUp < 10 * 60 * 1000) return
   lastCatchUp = Date.now()
   try {
-    const { runCatchup } = await import('./services/cancellation')
+    const { runCatchup } = await import('./services/cancellation.js')
     const result = await runCatchup('catchup')
     if (result.failed) console.error('Catch-up completed with failures', result)
   } catch (error) {

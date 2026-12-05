@@ -1,6 +1,6 @@
 import 'dotenv/config'
 import pg from 'pg'
-import { SCHEMA_SQL } from './schema'
+import { SCHEMA_SQL } from './schema.js'
 
 const url = process.argv.includes('--test') ? process.env.DATABASE_URL_TEST : process.env.DATABASE_URL_DIRECT || process.env.DATABASE_URL
 
