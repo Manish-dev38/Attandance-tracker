@@ -105,9 +105,11 @@ Prerequisites: JDK 17, Android SDK platform 35 and build-tools, and `JAVA_HOME`/
 ```powershell
 $env:JAVA_HOME = "$env:LOCALAPPDATA\Programs\Microsoft\jdk-17.0.10.7-hotspot"
 $env:ANDROID_HOME = "$env:LOCALAPPDATA\Android\Sdk"
-$env:VITE_API_URL = "http://192.168.29.30:3001"   # LAN address of the PC running the API
+$env:ANDROID_API_URL = "http://192.168.29.30:3001"   # LAN address of the PC running the API
 npm run android:apk
 ```
+
+`ANDROID_API_URL` makes the Android WebView load the app from the API's own origin. That keeps the session cookie same-origin (browsers will not send a SameSite cookie across `localhost` → LAN-IP origins) and means the phone and PC must be on the same Wi-Fi while the PC serves the app. For a deployed backend, set `ANDROID_API_URL` to the deployed HTTPS URL and drop `cleartext`.
 
 The signed APK is written to `android/app/build/outputs/apk/release/app-release.apk`. Copy it to your phone and install it (Android will ask to allow installs from this source). The phone and PC must be on the same Wi-Fi while the PC's API server is running.
 
