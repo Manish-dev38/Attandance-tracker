@@ -1,0 +1,128 @@
+# Attendwise
+
+Personal college attendance tracker — React + Vite on the inside, a real Android APK on the outside, PostgreSQL underneath.
+
+## What works
+
+- Email/password accounts with httpOnly cookie sessions and per-user data isolation.
+- Subjects with their own required percentage, historical held/attended counts, remaining classes and exam date.
+- Daily attendance by period with Present / Absent / Cancelled, duplicate prevention, historical corrections and deletion.
+- Weekly timetable (Monday–Saturday) with subject-per-period mapping, times, active/inactive flags and holidays.
+- Manual day closure showing exact unmarked periods and bulk-cancelling them after confirmation.
+- Server-side automatic cancellation every day after 9:00 PM IST, with catch-up for missed runs, an audit log and a manual test trigger.
+- Safe-leave calculator, recovery plan, projections and exam planner with a leave simulator.
+- Dashboard, subject detail, attendance history with filters/search/summaries.
+- CSV exports, CSV import, full JSON backup/restore, and Android system-file-picker access to Google Drive.
+- Dark mobile-first UI with bottom navigation on phones and a sidebar on desktop.
+
+No sample or fabricated attendance data is created for new accounts.
+
+## Architecture
+
+```
+src/        React + Vite + Tailwind v4 UI
+server/     Express API, validation, services, PostgreSQL access
+shared/     Pure calculation functions and Asia/Kolkata date helpers
+api/        Vercel serverless entry point
+android/    Capacitor Android project and the Google Drive file-picker plugin
+tests/      Calculation unit tests, real-DB API tests, Playwright mobile smoke test
+```
+
+Calculations live in `shared/calculations.ts` and are the single source of truth used by the dashboard, subject detail and exam planner. Cancelled records are excluded before any calculation.
+
+### Attendance rules
+
+- `held = historicalHeld + Present + Absent`
+- `attended = historicalAttended + Present`
+- `Cancelled` increases neither.
+- `safeLeaves = min(remainingClasses, max(0, attended + remainingClasses - ceil(required * (held + remainingClasses))))`
+- Recovery classes and projections use the same function, so numbers never disagree between screens.
+
+### Automatic cancellation
+
+The cron endpoint `GET/POST /api/cron/auto-cancel` calls one idempotent service. For each user and each eligible date it:
+
+1. skips holidays and Sundays,
+2. reads active timetable periods and their subjects,
+3. inserts `Cancelled` records only for periods with no existing record, using `ON CONFLICT DO NOTHING`,
+4. logs a run row and audit events.
+
+It never updates Present, Absent or Cancelled records. Repeated runs create zero extra records. A server-side catch-up also runs on the first authenticated request after a 10-minute idle window, so a missed cron still gets processed. Cron errors are logged on the run row (`failed`, `error`) and replayed on the next run.
+
+## Local development
+
+Requires Node 22+ and access to a PostgreSQL database.
+
+```bash
+cp .env.example .env      # then set DATABASE_URL, SESSION_SECRET, CRON_SECRET
+npm install
+npm run migrate           # apply schema
+npm run dev               # API on :3001, Vite on :5173
+```
+
+Open `http://localhost:5173`.
+
+### Environment variables
+
+| Variable | Purpose |
+| --- | --- |
+| `DATABASE_URL` | Pooled Neon connection string used by the app |
+| `DATABASE_URL_DIRECT` | Direct connection used by migrations |
+| `DATABASE_URL_TEST` | Dedicated test database used by integration tests |
+| `SESSION_SECRET` | Reserved for future signed-token use; sessions are opaque DB tokens |
+| `CRON_SECRET` | Bearer secret required by the cron endpoint |
+| `PORT` | API port (default 3001) |
+| `APP_URL` | Public app URL for deployment notes |
+
+## Tests
+
+```bash
+npm run typecheck
+npm run test:unit        # pure calculation logic
+npm run migrate:test     # prepare the test database
+npm run test             # full API + database + cancellation integration suite
+npm run dev              # keep running for the next command
+npm run test:mobile      # Playwright at 390x844 against the dev server
+```
+
+The integration suite registers a temporary user, exercises subjects, records, calculations, timetable, auto-cancellation twice, holidays, manual closure, corrections, delete, logout/login persistence, CSV exports/import and JSON backup restore. It uses `attendwise_test`, never the live data.
+
+## Deploying (not done yet — awaiting approval)
+
+1. Create a Vercel project from this repository.
+2. Set `DATABASE_URL`, `SESSION_SECRET`, `CRON_SECRET` and `NODE_ENV=production` in Vercel.
+3. Run `npm run migrate` once against the production database.
+4. `vercel.json` configures the build, `/api/*` rewrite, SPA fallback and two cron schedules:
+   - `0 16 * * *` UTC = 9:30 PM IST (main daily closure)
+   - `0 1 * * *` UTC = 6:30 AM IST (catch-up)
+5. Vercel automatically sends `Authorization: Bearer $CRON_SECRET` to cron requests.
+6. Neon provides point-in-time recovery for the database; in-app JSON backup adds a user-controlled copy.
+
+## Building the Android APK
+
+Prerequisites: JDK 17, Android SDK platform 35 and build-tools, and `JAVA_HOME`/`ANDROID_HOME` set in this shell.
+
+```powershell
+$env:JAVA_HOME = "$env:LOCALAPPDATA\Programs\Microsoft\jdk-17.0.10.7-hotspot"
+$env:ANDROID_HOME = "$env:LOCALAPPDATA\Android\Sdk"
+$env:VITE_API_URL = "http://192.168.29.30:3001"   # LAN address of the PC running the API
+npm run android:apk
+```
+
+The signed APK is written to `android/app/build/outputs/apk/release/app-release.apk`. Copy it to your phone and install it (Android will ask to allow installs from this source). The phone and PC must be on the same Wi-Fi while the PC's API server is running.
+
+### Release keystore
+
+`android/keystore.properties` and the `.jks` file are git-ignored and stay on this machine. Back both up: Play Store updates must be signed with the same key forever. A new key cannot be generated from scratch later without losing the ability to update the installed app.
+
+### Google Drive backup
+
+The Android app includes a small Capacitor plugin backed by `ACTION_CREATE_DOCUMENT` and `ACTION_OPEN_DOCUMENT`. Google Drive appears in the Android file picker, so backup and restore work without OAuth, API keys or Google Cloud console setup. In the browser, the same buttons fall back to file download/upload.
+
+## Security notes
+
+- Passwords are salted and hashed with scrypt; sessions are opaque random tokens stored as SHA-256 hashes.
+- Cookies are httpOnly and SameSite=Lax, and become Secure in production.
+- All queries are parameterized and scoped by user ID; subject and record ownership is checked before mutation.
+- Zod validates request bodies; the database repeats critical constraints (`attended <= held`, unique date+period).
+- Login and registration have simple per-IP rate limiting.

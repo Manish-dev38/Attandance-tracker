@@ -29,6 +29,8 @@ app.use(cookieParser())
 app.get('/api/health', (_req, res) => res.json({ ok: true, timeZone: 'Asia/Kolkata' }))
 app.use('/api', api)
 
+app.use('/api', (_req, res) => res.status(404).json({ error: 'Endpoint not found' }))
+
 const here = path.dirname(fileURLToPath(import.meta.url))
 const dist = path.resolve(here, '../dist')
 app.use(express.static(dist))

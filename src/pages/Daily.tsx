@@ -18,6 +18,7 @@ export function Daily() {
   const [subjects, setSubjects] = useState<Subject[]>([])
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
+  const [created, setCreated] = useState<Array<{ date: string; periodNumber: number; subjectName: string }>>([])
   const [busy, setBusy] = useState(false)
   const [closeOpen, setCloseOpen] = useState(false)
   const [addOpen, setAddOpen] = useState(false)
@@ -42,7 +43,7 @@ export function Daily() {
 
   async function mark(periodNumber: number, status: Status, subjectId: string) {
     setBusy(true)
-    setNotice('')
+    setNotice(''); setCreated([])
     try {
       await post('/attendance', { subjectId, attendanceDate: date, periodNumber, status })
       await load()
@@ -53,8 +54,9 @@ export function Daily() {
   async function closeDay() {
     setBusy(true)
     try {
-      const result = await post<{ recordsCreated: number }>('/attendance/close-day', { attendanceDate: date })
+      const result = await post<{ recordsCreated: number; createdRecords: Array<{ date: string; periodNumber: number; subjectName: string }> }>('/attendance/close-day', { attendanceDate: date })
       setNotice(`${result.recordsCreated} unmarked period(s) cancelled.`)
+      setCreated(result.createdRecords)
       setCloseOpen(false)
       await load()
     } catch (e) { setError(e instanceof Error ? e.message : 'Could not close the day') } finally { setBusy(false) }
@@ -96,7 +98,12 @@ export function Daily() {
       </div>
 
       {error && <ErrorBanner message={error} />}
-      {notice && <p className="rounded-xl border border-good/30 bg-good/10 px-4 py-2 text-sm text-good">{notice}</p>}
+      {notice && (
+        <div className="rounded-xl border border-good/30 bg-good/10 px-4 py-3 text-sm text-good">
+          <p>{notice}</p>
+          {created.map((r) => <p key={r.periodNumber} className="mt-1 text-xs">Period {r.periodNumber} · {r.subjectName} · {r.date} → Cancelled</p>)}
+        </div>
+      )}
 
       {!day ? <Spinner /> : (
         <>
