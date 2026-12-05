@@ -111,7 +111,9 @@ npm run android:apk
 
 `ANDROID_API_URL` makes the Android WebView load the app from the API's own origin. That keeps the session cookie same-origin (browsers will not send a SameSite cookie across `localhost` → LAN-IP origins) and means the phone and PC must be on the same Wi-Fi while the PC serves the app. For a deployed backend, set `ANDROID_API_URL` to the deployed HTTPS URL and drop `cleartext`.
 
-The signed APK is written to `android/app/build/outputs/apk/release/app-release.apk`. Copy it to your phone and install it (Android will ask to allow installs from this source). The phone and PC must be on the same Wi-Fi while the PC's API server is running.
+The signed APK is written to `android/app/build/outputs/apk/release/app-release.apk` (also copied to `Attendwise-release.apk` in the project root).
+
+**Install on your phone:** with the dev server running, open `http://192.168.29.30:3001/attendwise.apk` in Chrome on your phone, download it, then open the download and allow "Install unknown apps" for Chrome. The phone and PC must be on the same Wi-Fi, and the PC must keep `npm run dev` running while you use the app — the APK loads the app from that same origin so the login cookie works. If `192.168.29.30` changes, check `ipconfig` and rebuild with the new `ANDROID_API_URL`.
 
 ### Release keystore
 
