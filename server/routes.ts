@@ -1,0 +1,471 @@
+import { Router, type RequestHandler } from 'express'
+import { calculateSubject, overallPercentage } from '../shared/calculations'
+import { istDateKey } from '../shared/time'
+import {
+  createSession,
+  hashPassword,
+  rateLimited,
+  requireAuth,
+  sessionCookie,
+  verifyPassword,
+} from './auth'
+import { query } from './db'
+import {
+  closeDay,
+  dailySummaries,
+  deleteAttendance,
+  getDayOverview,
+  history,
+  updateAttendance,
+  upsertAttendance,
+} from './services/attendance'
+import { cancelScheduledPeriods, listAudit, runCatchup } from './services/cancellation'
+import { attendanceCsv, backupJson, importAttendanceCsv, restoreBackup, subjectsCsv } from './services/data'
+import {
+  calculationInput,
+  createSubject,
+  deleteSubject,
+  getSubject,
+  listSubjects,
+  updateSubject,
+} from './services/subjects'
+import {
+  attendanceSchema,
+  attendanceUpdateSchema,
+  closeDaySchema,
+  dateKey,
+  holidaySchema,
+  loginSchema,
+  parse,
+  period,
+  registerSchema,
+  subjectSchema,
+  subjectPatchSchema,
+  timetableSchema,
+} from './validation'
+import { z } from 'zod'
+
+export const api = Router()
+
+type AsyncHandler = (req: Parameters<RequestHandler>[0], res: Parameters<RequestHandler>[1]) => Promise<unknown>
+const wrap = (fn: AsyncHandler): RequestHandler => (req, res, next) => {
+  Promise.resolve(fn(req, res)).catch(next)
+}
+
+const idParam = z.object({ id: z.string().uuid() })
+
+// ---------- Auth ----------
+
+api.post(
+  '/auth/register',
+  wrap(async (req, res) => {
+    const input = parse(registerSchema, req.body)
+    if (rateLimited(`register:${req.ip}`)) {
+      res.status(429).json({ error: 'Too many attempts. Please try again later' })
+      return
+    }
+    const exists = await query('SELECT 1 FROM users WHERE email=$1', [input.email])
+    if (exists.length) {
+      res.status(409).json({ error: 'An account with this email already exists' })
+      return
+    }
+    const users = await query<{ id: string; name: string; email: string }>(
+      'INSERT INTO users (name, email, password_hash) VALUES ($1,$2,$3) RETURNING id, name, email',
+      [input.name, input.email, hashPassword(input.password)],
+    )
+    const token = await createSession(users[0].id)
+    sessionCookie(res, token)
+    res.status(201).json({ user: users[0] })
+  }),
+)
+
+api.post(
+  '/auth/login',
+  wrap(async (req, res) => {
+    const input = parse(loginSchema, req.body)
+    if (rateLimited(`login:${req.ip}`)) {
+      res.status(429).json({ error: 'Too many login attempts. Please try again later' })
+      return
+    }
+    const rows = await query<{ id: string; name: string; email: string; password_hash: string }>(
+      'SELECT * FROM users WHERE email=$1',
+      [input.email],
+    )
+    if (!rows.length || !verifyPassword(input.password, rows[0].password_hash)) {
+      res.status(401).json({ error: 'Incorrect email or password' })
+      return
+    }
+    const token = await createSession(rows[0].id)
+    sessionCookie(res, token)
+    res.json({ user: { id: rows[0].id, name: rows[0].name, email: rows[0].email } })
+  }),
+)
+
+api.post('/auth/logout', requireAuth, wrap(async (req, res) => {
+  const hash = req.sessionToken
+  if (hash) {
+    const crypto = await import('node:crypto')
+    const tokenHash = crypto.createHash('sha256').update(hash).digest('hex')
+    await query('DELETE FROM sessions WHERE token_hash=$1', [tokenHash])
+  }
+  res.clearCookie('aw_session', { path: '/' })
+  res.json({ ok: true })
+}))
+
+api.get('/auth/me', requireAuth, (req, res) => res.json({ user: req.user }))
+
+// Cron calls carry no student session, so register before the auth middleware.
+const cronHandler: RequestHandler = wrap(async (req, res) => {
+  const secret = process.env.CRON_SECRET
+  const provided = (req.headers.authorization ?? '').replace(/^Bearer\s+/i, '') || String(req.query.secret ?? '')
+  if (!secret || provided !== secret) {
+    res.status(401).json({ error: 'Unauthorized' })
+    return
+  }
+  const rawDate = req.query.date as string | undefined
+  if (rawDate && !/^\d{4}-\d{2}-\d{2}$/.test(rawDate)) {
+    res.status(400).json({ error: 'Invalid date' })
+    return
+  }
+  if (rawDate) {
+    const users = await query<{ id: string }>('SELECT id FROM users')
+    const results = []
+    for (const user of users) results.push(await cancelScheduledPeriods(user.id, rawDate, 'manual'))
+    res.json({ runs: results.length, recordsCreated: results.reduce((sum, r) => sum + r.recordsCreated, 0), results })
+    return
+  }
+  res.json(await runCatchup('cron'))
+})
+
+api.get('/cron/auto-cancel', cronHandler)
+api.post('/cron/auto-cancel', cronHandler)
+
+api.use(requireAuth)
+
+// ---------- Subjects ----------
+
+api.get('/subjects', wrap(async (req, res) => {
+  res.json({ subjects: await listSubjects(req.user!.id) })
+}))
+
+api.post('/subjects', wrap(async (req, res) => {
+  const input = parse(subjectSchema, req.body)
+  res.status(201).json({ subject: await createSubject(req.user!.id, { ...input, examDate: input.examDate ?? null }) })
+}))
+
+api.put('/subjects/:id', wrap(async (req, res) => {
+  const { id } = parse(idParam, req.params)
+  const input = parse(subjectPatchSchema, req.body)
+  const subject = await updateSubject(req.user!.id, id, input)
+  if (!subject) {
+    res.status(404).json({ error: 'Subject not found' })
+    return
+  }
+  res.json({ subject })
+}))
+
+api.delete('/subjects/:id', wrap(async (req, res) => {
+  const { id } = parse(idParam, req.params)
+  if (!(await deleteSubject(req.user!.id, id))) {
+    res.status(404).json({ error: 'Subject not found' })
+    return
+  }
+  res.json({ ok: true })
+}))
+
+api.get('/subjects/:id', wrap(async (req, res) => {
+  const { id } = parse(idParam, req.params)
+  const subject = await getSubject(req.user!.id, id)
+  if (!subject) {
+    res.status(404).json({ error: 'Subject not found' })
+    return
+  }
+  const records = await query(
+    'SELECT * FROM attendance_records WHERE user_id=$1 AND subject_id=$2 ORDER BY attendance_date DESC, period_number DESC LIMIT 100',
+    [req.user!.id, id],
+  )
+  res.json({ subject, records })
+}))
+
+// ---------- Daily attendance ----------
+
+api.get('/attendance/day', wrap(async (req, res) => {
+  const date = parse(dateKey, req.query.date ?? istDateKey())
+  res.json(await getDayOverview(req.user!.id, date))
+}))
+
+api.post('/attendance', wrap(async (req, res) => {
+  const input = parse(attendanceSchema, req.body)
+  res.status(201).json({ record: await upsertAttendance(req.user!.id, input) })
+}))
+
+api.put('/attendance/:id', wrap(async (req, res) => {
+  const { id } = parse(idParam, req.params)
+  const input = parse(attendanceUpdateSchema, req.body)
+  const record = await updateAttendance(req.user!.id, id, input)
+  if (!record) {
+    res.status(404).json({ error: 'Attendance record not found' })
+    return
+  }
+  res.json({ record })
+}))
+
+api.delete('/attendance/:id', wrap(async (req, res) => {
+  const { id } = parse(idParam, req.params)
+  if (!(await deleteAttendance(req.user!.id, id))) {
+    res.status(404).json({ error: 'Attendance record not found' })
+    return
+  }
+  res.json({ ok: true })
+}))
+
+api.post('/attendance/close-day', wrap(async (req, res) => {
+  const { attendanceDate } = parse(closeDaySchema, req.body)
+  res.json(await closeDay(req.user!.id, attendanceDate))
+}))
+
+api.get('/attendance/history', wrap(async (req, res) => {
+  const result = await history(req.user!.id, {
+    subjectId: req.query.subjectId as string | undefined,
+    status: req.query.status as string | undefined,
+    from: req.query.from as string | undefined,
+    to: req.query.to as string | undefined,
+    q: req.query.q as string | undefined,
+    page: Math.max(1, Number(req.query.page ?? 1)),
+    limit: Math.min(200, Math.max(1, Number(req.query.limit ?? 50))),
+  })
+  res.json(result)
+}))
+
+api.get('/attendance/summaries', wrap(async (req, res) => {
+  res.json({ summaries: await dailySummaries(req.user!.id) })
+}))
+
+// ---------- Timetable ----------
+
+api.get('/timetable', wrap(async (req, res) => {
+  res.json({
+    slots: await query(
+      `SELECT t.*, s.name AS subject_name, s.code AS subject_code
+       FROM timetable t JOIN subjects s ON s.id=t.subject_id AND s.user_id=t.user_id
+       WHERE t.user_id=$1 ORDER BY t.weekday, t.period_number`,
+      [req.user!.id],
+    ),
+  })
+}))
+
+api.post('/timetable', wrap(async (req, res) => {
+  const input = parse(timetableSchema, req.body)
+  const owned = await query('SELECT 1 FROM subjects WHERE user_id=$1 AND id=$2', [req.user!.id, input.subjectId])
+  if (!owned.length) {
+    res.status(404).json({ error: 'Subject not found' })
+    return
+  }
+  try {
+    const rows = await query(
+      `INSERT INTO timetable (user_id, weekday, period_number, subject_id, start_time, end_time, is_active)
+       VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING *`,
+      [req.user!.id, input.weekday, input.periodNumber, input.subjectId, input.startTime, input.endTime, input.isActive],
+    )
+    res.status(201).json({ slot: rows[0] })
+  } catch (error) {
+    if ((error as { code?: string }).code === '23505') {
+      res.status(409).json({ error: 'That day and period already has a subject' })
+      return
+    }
+    throw error
+  }
+}))
+
+api.put('/timetable/:id', wrap(async (req, res) => {
+  const { id } = parse(idParam, req.params)
+  const input = parse(timetableSchema.partial(), req.body)
+  const current = await query('SELECT * FROM timetable WHERE user_id=$1 AND id=$2', [req.user!.id, id])
+  if (!current.length) {
+    res.status(404).json({ error: 'Timetable slot not found' })
+    return
+  }
+  const slot = current[0]
+  const subjectId = input.subjectId ?? slot.subject_id
+  const owned = await query('SELECT 1 FROM subjects WHERE user_id=$1 AND id=$2', [req.user!.id, subjectId])
+  if (!owned.length) {
+    res.status(404).json({ error: 'Subject not found' })
+    return
+  }
+  const rows = await query(
+    `UPDATE timetable SET weekday=$1, period_number=$2, subject_id=$3, start_time=$4, end_time=$5, is_active=$6
+     WHERE user_id=$7 AND id=$8 RETURNING *`,
+    [
+      input.weekday ?? slot.weekday,
+      input.periodNumber ?? slot.period_number,
+      subjectId,
+      input.startTime === undefined ? slot.start_time : input.startTime,
+      input.endTime === undefined ? slot.end_time : input.endTime,
+      input.isActive ?? slot.is_active,
+      req.user!.id,
+      id,
+    ],
+  )
+  res.json({ slot: rows[0] })
+}))
+
+api.delete('/timetable/:id', wrap(async (req, res) => {
+  const { id } = parse(idParam, req.params)
+  const rows = await query('DELETE FROM timetable WHERE user_id=$1 AND id=$2 RETURNING id', [req.user!.id, id])
+  if (!rows.length) {
+    res.status(404).json({ error: 'Timetable slot not found' })
+    return
+  }
+  res.json({ ok: true })
+}))
+
+// ---------- Holidays ----------
+
+api.get('/holidays', wrap(async (req, res) => {
+  res.json({ holidays: await query('SELECT * FROM holidays WHERE user_id=$1 ORDER BY holiday_date DESC', [req.user!.id]) })
+}))
+
+api.post('/holidays', wrap(async (req, res) => {
+  const input = parse(holidaySchema, req.body)
+  try {
+    const rows = await query(
+      'INSERT INTO holidays (user_id, holiday_date, description) VALUES ($1,$2,$3) RETURNING *',
+      [req.user!.id, input.holidayDate, input.description],
+    )
+    res.status(201).json({ holiday: rows[0] })
+  } catch (error) {
+    if ((error as { code?: string }).code === '23505') {
+      res.status(409).json({ error: 'That date is already marked as a holiday' })
+      return
+    }
+    throw error
+  }
+}))
+
+api.delete('/holidays/:id', wrap(async (req, res) => {
+  const { id } = parse(idParam, req.params)
+  const rows = await query('DELETE FROM holidays WHERE user_id=$1 AND id=$2 RETURNING id', [req.user!.id, id])
+  if (!rows.length) {
+    res.status(404).json({ error: 'Holiday not found' })
+    return
+  }
+  res.json({ ok: true })
+}))
+
+// ---------- Dashboard, planner, audit ----------
+
+api.get('/dashboard', wrap(async (req, res) => {
+  const subjects = await listSubjects(req.user!.id)
+  const calculations = subjects.map((s) => s.calculation)
+  const today = istDateKey()
+  const day = await getDayOverview(req.user!.id, today)
+  const exams = subjects
+    .filter((s) => s.exam_date && s.exam_date >= today)
+    .sort((a, b) => (a.exam_date! < b.exam_date! ? -1 : 1))
+    .slice(0, 6)
+    .map((s) => ({ id: s.id, name: s.name, code: s.code, examDate: s.exam_date, daysAway: Math.ceil((new Date(`${s.exam_date}T00:00:00Z`).getTime() - new Date(`${today}T00:00:00Z`).getTime()) / 86400000) }))
+  const attention = subjects
+    .filter((s) => s.calculation.state === 'Critical' || s.calculation.state === 'At Risk')
+    .sort((a, b) => (a.calculation.percentage ?? 0) - (b.calculation.percentage ?? 0))
+    .map((s) => ({ id: s.id, name: s.name, code: s.code, percentage: s.calculation.percentage, state: s.calculation.state }))
+  const overallInputs = subjects.map(calculationInput)
+  const held = overallInputs.reduce((sum, s) => sum + s.historicalHeld + s.recordedPresent + s.recordedAbsent, 0)
+  const attended = overallInputs.reduce((sum, s) => sum + s.historicalAttended + s.recordedPresent, 0)
+  res.json({
+    overall: {
+      totalHeld: held,
+      totalAttended: attended,
+      totalAbsences: held - attended,
+      percentage: overallPercentage(overallInputs),
+      requiredPercentage: 75,
+      safeLeaves: calculations.reduce((sum, c) => sum + c.safeLeaves, 0),
+    },
+    subjects: subjects.map((s) => ({
+      id: s.id,
+      name: s.name,
+      code: s.code,
+      examDate: s.exam_date,
+      requiredPercentage: s.calculation.requiredPercentage,
+      totalHeld: s.calculation.totalHeld,
+      totalAttended: s.calculation.totalAttended,
+      totalAbsent: s.calculation.totalAbsent,
+      percentage: s.calculation.percentage,
+      safeLeaves: s.calculation.safeLeaves,
+      state: s.calculation.state,
+      explanation: s.calculation.explanation,
+    })),
+    attention,
+    exams,
+    today: { date: today, counts: day.counts, missingPeriods: day.missingPeriods, holiday: day.holiday },
+  })
+}))
+
+api.get('/planner', wrap(async (req, res) => {
+  const subjects = await listSubjects(req.user!.id)
+  res.json({
+    subjects: subjects.map((s) => ({
+      id: s.id,
+      name: s.name,
+      code: s.code,
+      examDate: s.exam_date,
+      remainingClasses: s.remaining_classes,
+      calculation: s.calculation,
+    })),
+  })
+}))
+
+api.get('/calculator/:id', wrap(async (req, res) => {
+  const { id } = parse(idParam, req.params)
+  const subject = await getSubject(req.user!.id, id)
+  if (!subject) {
+    res.status(404).json({ error: 'Subject not found' })
+    return
+  }
+  const extra = parse(z.object({ missed: z.number().int().min(0).max(99).default(0) }).partial(), req.query)
+  res.json({
+    calculation: subject.calculation,
+    projection: calculateSubject({
+      ...calculationInput(subject),
+      recordedAbsent: calculationInput(subject).recordedAbsent + (extra.missed ?? 0),
+    }),
+  })
+}))
+
+api.get('/audit', wrap(async (req, res) => {
+  res.json({ events: await listAudit(req.user!.id) })
+}))
+
+api.post('/cron/test', wrap(async (req, res) => {
+  const input = parse(z.object({ date: dateKey }), req.body)
+  res.json(await cancelScheduledPeriods(req.user!.id, input.date, 'manual'))
+}))
+
+// ---------- Data export / import ----------
+
+api.get('/data/export/attendance.csv', wrap(async (req, res) => {
+  res.setHeader('Content-Type', 'text/csv; charset=utf-8')
+  res.setHeader('Content-Disposition', 'attachment; filename="attendwise-attendance.csv"')
+  res.send(await attendanceCsv(req.user!.id))
+}))
+
+api.get('/data/export/subjects.csv', wrap(async (req, res) => {
+  res.setHeader('Content-Type', 'text/csv; charset=utf-8')
+  res.setHeader('Content-Disposition', 'attachment; filename="attendwise-subjects.csv"')
+  res.send(await subjectsCsv(req.user!.id))
+}))
+
+api.get('/data/backup.json', wrap(async (req, res) => {
+  res.setHeader('Content-Type', 'application/json; charset=utf-8')
+  res.setHeader('Content-Disposition', 'attachment; filename="attendwise-backup.json"')
+  res.json(await backupJson(req.user!.id))
+}))
+
+api.post('/data/import/attendance.csv', wrap(async (req, res) => {
+  const input = parse(z.object({ csv: z.string().min(1) }), req.body)
+  res.json(await importAttendanceCsv(req.user!.id, input.csv))
+}))
+
+api.post('/data/restore.json', wrap(async (req, res) => {
+  res.json(await restoreBackup(req.user!.id, req.body))
+}))
+
