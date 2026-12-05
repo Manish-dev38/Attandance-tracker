@@ -15,3 +15,4 @@ android/app/*.keystore
 .scratch/
 coverage/
 Attendwise-release.apk
+attendwise-url.png

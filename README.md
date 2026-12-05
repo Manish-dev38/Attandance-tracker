@@ -113,7 +113,9 @@ npm run android:apk
 
 The signed APK is written to `android/app/build/outputs/apk/release/app-release.apk` (also copied to `Attendwise-release.apk` in the project root).
 
-**Install on your phone:** with the dev server running, open `http://192.168.29.30:3001/attendwise.apk` in Chrome on your phone, download it, then open the download and allow "Install unknown apps" for Chrome. The phone and PC must be on the same Wi-Fi, and the PC must keep `npm run dev` running while you use the app — the APK loads the app from that same origin so the login cookie works. If `192.168.29.30` changes, check `ipconfig` and rebuild with the new `ANDROID_API_URL`.
+**Install on your phone:** with the dev server running, open `http://192.168.29.30:3001/attendwise.apk` in Chrome on your phone, download it, then open the download and allow "Install unknown apps" for Chrome. The phone and PC must be on the same Wi‑Fi, and the PC must keep `npm run dev` running while you use the app — the APK loads the app from that same origin so the login cookie works. If `192.168.29.30` changes, check `ipconfig` and rebuild with the new `ANDROID_API_URL`.
+
+**Troubleshooting:** if the phone shows `ERR_CONNECTION_TIMED_OUT`, Windows Firewall is blocking the inbound port. Run `scripts/allow-firewall.ps1` as Administrator on the PC (it allows TCP 3001) and reopen the app. If the app shows a black screen after a failed load, force-stop it or clear its data, then reopen.
 
 ### Release keystore
 
