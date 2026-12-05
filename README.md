@@ -87,16 +87,20 @@ npm run test:mobile      # Playwright at 390x844 against the dev server
 
 The integration suite registers a temporary user, exercises subjects, records, calculations, timetable, auto-cancellation twice, holidays, manual closure, corrections, delete, logout/login persistence, CSV exports/import and JSON backup restore. It uses `attendwise_test`, never the live data.
 
-## Deploying (not done yet — awaiting approval)
+## Deployed app
 
-1. Create a Vercel project from this repository.
-2. Set `DATABASE_URL`, `SESSION_SECRET`, `CRON_SECRET` and `NODE_ENV=production` in Vercel.
-3. Run `npm run migrate` once against the production database.
-4. `vercel.json` configures the build, `/api/*` rewrite, SPA fallback and two cron schedules:
-   - `0 16 * * *` UTC = 9:30 PM IST (main daily closure)
-   - `0 1 * * *` UTC = 6:30 AM IST (catch-up)
-5. Vercel automatically sends `Authorization: Bearer $CRON_SECRET` to cron requests.
-6. Neon provides point-in-time recovery for the database; in-app JSON backup adds a user-controlled copy.
+Live URL: **https://attendwise-khaki.vercel.app**
+
+The Vercel project is `attendwise` (team `kuASH1ihchtcJi3Gl4pOlEbS`). It serves the SPA and all API routes from one catch-all function; `vercel.json` rewrites nested `/api/*` paths to it. Environment variables: `DATABASE_URL`, `SESSION_SECRET`, `CRON_SECRET` and `NODE_ENV=production`.
+
+Cron schedules in `vercel.json`:
+
+- `0 16 * * *` UTC = 9:30 PM IST (main daily closure)
+- `0 1 * * *` UTC = 6:30 AM IST (catch-up)
+
+Vercel sends `Authorization: Bearer $CRON_SECRET` automatically. Neon provides point-in-time recovery for the database; in-app JSON backup adds a user-controlled copy.
+
+The Vercel project is **not Git-linked** because the GitHub integration is not installed on the team. Code changes must be deployed manually through the Vercel MCP/CLI until that integration is added; pushing to GitHub alone will not redeploy. To rebuild after a change, upload the source files and call `create_deployment` for the `attendwise` project.
 
 ## Building the Android APK
 
@@ -105,11 +109,11 @@ Prerequisites: JDK 17, Android SDK platform 35 and build-tools, and `JAVA_HOME`/
 ```powershell
 $env:JAVA_HOME = "$env:LOCALAPPDATA\Programs\Microsoft\jdk-17.0.10.7-hotspot"
 $env:ANDROID_HOME = "$env:LOCALAPPDATA\Android\Sdk"
-$env:ANDROID_API_URL = "http://192.168.29.30:3001"   # LAN address of the PC running the API
+$env:ANDROID_API_URL = "https://attendwise-khaki.vercel.app"
 npm run android:apk
 ```
 
-`ANDROID_API_URL` makes the Android WebView load the app from the API's own origin. That keeps the session cookie same-origin (browsers will not send a SameSite cookie across `localhost` → LAN-IP origins) and means the phone and PC must be on the same Wi-Fi while the PC serves the app. For a deployed backend, set `ANDROID_API_URL` to the deployed HTTPS URL and drop `cleartext`.
+`ANDROID_API_URL` makes the Android WebView load the app from the API's own origin so the session cookie stays same-origin. The shipped APK points at the live Vercel URL, so the phone works with the PC switched off. Only the one-time APK download uses the PC's LAN URL.
 
 The signed APK is written to `android/app/build/outputs/apk/release/app-release.apk` (also copied to `Attendwise-release.apk` in the project root).
 
