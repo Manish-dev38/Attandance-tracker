@@ -201,7 +201,7 @@ export async function pasteTimetable(userId: string, semesterId: string, text: s
             times.rows[0]?.start_time ?? null,
             times.rows[0]?.end_time ?? null,
             slot.isClass,
-            slot.startPeriod === slot.endPeriod ? null : slot.label,
+            slot.startPeriod === slot.endPeriod && slot.isClass ? null : slot.label,
             slot.room ?? (slot.isClass ? semester.default_room : null),
           ],
         )
