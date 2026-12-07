@@ -45,11 +45,33 @@ export const attendanceUpdateSchema = attendanceSchema.partial().extend({
 export const timetableSchema = z.object({
   weekday: z.number().int().min(1).max(6),
   periodNumber: period,
-  subjectId: z.string().uuid(),
+  subjectId: z.string().uuid().nullable().optional(),
   startTime: z.string().regex(/^\d{2}:\d{2}$/).nullable().optional(),
   endTime: z.string().regex(/^\d{2}:\d{2}$/).nullable().optional(),
   isActive: z.boolean().default(true),
+  isClass: z.boolean().default(true),
+  blockLabel: z.string().trim().max(80).nullable().optional(),
+  room: z.string().trim().max(60).nullable().optional(),
+  semesterId: z.string().uuid().optional(),
 })
+
+export const semesterSchema = z.object({
+  name: z.string().trim().min(1).max(100),
+  startDate: dateKey,
+  endDate: dateKey,
+  defaultRoom: z.string().trim().max(60).nullable().optional(),
+  isActive: z.boolean().default(false),
+})
+
+export const periodTimeSchema = z.object({
+  periodNumber: z.number().int().min(0).max(99),
+  startTime: z.string().regex(/^\d{2}:\d{2}$/).nullable().optional(),
+  endTime: z.string().regex(/^\d{2}:\d{2}$/).nullable().optional(),
+  isBreak: z.boolean().default(false),
+  label: z.string().trim().max(60).nullable().optional(),
+})
+
+export const pasteSchema = z.object({ text: z.string().min(1) })
 
 export const holidaySchema = z.object({
   holidayDate: dateKey,

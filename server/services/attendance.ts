@@ -2,6 +2,7 @@ import type pg from 'pg'
 import { weekdayFromDateKey } from '../../shared/time.js'
 import { query, transaction } from '../db.js'
 import { cancelScheduledPeriods } from './cancellation.js'
+import { resolveSemesterForDate } from './semesters.js'
 
 export interface AttendanceRow {
   id: string
@@ -41,24 +42,37 @@ async function ownedSubject(client: Queryable, userId: string, subjectId: string
 }
 
 export async function getDayOverview(userId: string, dateKey: string) {
-  const holidayRows = await query<{ description: string }>(
-    'SELECT description FROM holidays WHERE user_id=$1 AND holiday_date=$2',
-    [userId, dateKey],
-  )
+  const semester = await resolveSemesterForDate(userId, dateKey)
+  const holidayRows = semester
+    ? await query<{ description: string }>(
+        'SELECT description FROM holidays WHERE user_id=$1 AND holiday_date=$2 AND semester_id=$3',
+        [userId, dateKey, semester.id],
+      )
+    : []
   const weekday = weekdayFromDateKey(dateKey)
-  const slots = await query<{
-    period_number: number
-    subject_id: string
-    subject_name: string
-    start_time: string | null
-    end_time: string | null
-  }>(
-    `SELECT t.period_number, t.subject_id, s.name AS subject_name, t.start_time, t.end_time
-     FROM timetable t JOIN subjects s ON s.id=t.subject_id AND s.user_id=t.user_id
-     WHERE t.user_id=$1 AND t.weekday=$2 AND t.is_active=true
-     ORDER BY t.period_number`,
-    [userId, weekday],
-  )
+  const slots = semester
+    ? await query<{
+        period_number: number
+        subject_id: string | null
+        subject_name: string | null
+        start_time: string | null
+        end_time: string | null
+        is_class: boolean
+        block_label: string | null
+        room: string | null
+      }>(
+        `SELECT t.period_number, t.subject_id, s.name AS subject_name,
+                COALESCE(t.start_time, sp.start_time) AS start_time,
+                COALESCE(t.end_time, sp.end_time) AS end_time,
+                t.is_class, t.block_label, t.room
+         FROM timetable t
+         LEFT JOIN subjects s ON s.id=t.subject_id AND s.user_id=t.user_id
+         LEFT JOIN semester_periods sp ON sp.semester_id=t.semester_id AND sp.period_number=t.period_number
+         WHERE t.user_id=$1 AND t.semester_id=$2 AND t.weekday=$3 AND t.is_active=true
+         ORDER BY t.period_number`,
+        [userId, semester.id, weekday],
+      )
+    : []
   const records = await query<AttendanceRow>(
     'SELECT * FROM attendance_records WHERE user_id=$1 AND attendance_date=$2 ORDER BY period_number',
     [userId, dateKey],
@@ -72,9 +86,12 @@ export async function getDayOverview(userId: string, dateKey: string) {
       periodNumber: slot.period_number,
       subjectId: slot.subject_id,
       scheduledSubject: slot.subject_name,
-      subjectName: record?.subject_name ?? slot.subject_name,
+      subjectName: record?.subject_name ?? slot.subject_name ?? slot.block_label ?? 'Free period',
       startTime: slot.start_time,
       endTime: slot.end_time,
+      isClass: slot.is_class,
+      blockLabel: slot.block_label,
+      room: slot.room,
       scheduled: true,
       status: record?.status ?? null,
       recordId: record?.id ?? null,
@@ -90,6 +107,9 @@ export async function getDayOverview(userId: string, dateKey: string) {
       subjectName: r.subject_name,
       startTime: null,
       endTime: null,
+      isClass: true,
+      blockLabel: null,
+      room: null,
       scheduled: false,
       status: r.status,
       recordId: r.id,
@@ -245,7 +265,7 @@ export async function closeDay(userId: string, dateKey: string) {
 
 export async function history(
   userId: string,
-  filters: { subjectId?: string; status?: string; from?: string; to?: string; q?: string; page: number; limit: number },
+  filters: { subjectId?: string; status?: string; from?: string; to?: string; q?: string; semesterId?: string; page: number; limit: number },
 ) {
   const conditions = ['a.user_id=$1']
   const params: unknown[] = [userId]
@@ -254,6 +274,7 @@ export async function history(
     conditions.push(sql.replace('?', `$${params.length}`))
   }
   if (filters.subjectId) add('a.subject_id=?', filters.subjectId)
+  if (filters.semesterId) add('s.semester_id=?', filters.semesterId)
   if (filters.status) add('a.status=?', filters.status)
   if (filters.from) add('a.attendance_date>=?', filters.from)
   if (filters.to) add('a.attendance_date<=?', filters.to)

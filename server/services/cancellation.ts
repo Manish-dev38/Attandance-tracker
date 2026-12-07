@@ -1,12 +1,13 @@
 import { query, transaction } from '../db.js'
 import { pendingClosureDates, weekdayFromDateKey } from '../../shared/time.js'
+import { resolveSemesterForDate } from './semesters.js'
 
 export type CancellationTrigger = 'cron' | 'catchup' | 'manual' | 'day-close'
 
 interface Slot {
   period_number: number
-  subject_id: string
-  subject_name: string
+  subject_id: string | null
+  subject_name: string | null
   start_time: string | null
   end_time: string | null
 }
@@ -54,10 +55,20 @@ export async function cancelScheduledPeriods(
     }
 
     try {
-      const holiday = await client.query('SELECT 1 FROM holidays WHERE user_id=$1 AND holiday_date=$2', [
-        userId,
-        targetDate,
-      ])
+      const semester = await resolveSemesterForDate(userId, targetDate)
+      if (!semester) {
+        base.skipped = 'no-active-semester'
+        await client.query(
+          'UPDATE cancellation_runs SET details=$1 WHERE id=$2',
+          [JSON.stringify({ skipped: base.skipped }), runId],
+        )
+        return base
+      }
+
+      const holiday = await client.query(
+        'SELECT 1 FROM holidays WHERE user_id=$1 AND holiday_date=$2 AND semester_id=$3',
+        [userId, targetDate, semester.id],
+      )
       if (holiday.rowCount) {
         base.skipped = 'holiday'
         await client.query(
@@ -79,10 +90,10 @@ export async function cancelScheduledPeriods(
 
       const slotsResult = await client.query<Slot>(
         `SELECT t.period_number, t.subject_id, s.name AS subject_name, t.start_time, t.end_time
-         FROM timetable t JOIN subjects s ON s.id = t.subject_id AND s.user_id = t.user_id
-         WHERE t.user_id=$1 AND t.weekday=$2 AND t.is_active=true
+         FROM timetable t LEFT JOIN subjects s ON s.id = t.subject_id AND s.user_id = t.user_id
+         WHERE t.user_id=$1 AND t.semester_id=$2 AND t.weekday=$3 AND t.is_active=true AND t.is_class=true
          ORDER BY t.period_number`,
-        [userId, weekday],
+        [userId, semester.id, weekday],
       )
       const slots = slotsResult.rows
       base.periodsChecked = slots.length

@@ -4,6 +4,8 @@ Personal college attendance tracker — React + Vite on the inside, a real Andro
 
 ## What works
 
+- Semesters with their own timetable, period times, lab blocks, room, holidays and active flag; old semesters stay in history. The 9 PM job and admin marking use the active semester.
+- Visual weekly grid editor plus structured paste for timetables, including multi-period lab blocks and non-class slots (LUNCH/LIB/SPORTS).
 - Role-gated admin area (`/admin`) for emails listed in `ADMIN_EMAILS`: all-student overview, read-only student history, roll numbers, bulk three-digit marking with preview/confirm, single-student manual marking, audit and CSV exports.
 - Email/password accounts with httpOnly cookie sessions and per-user data isolation.
 - Subjects with their own required percentage, historical held/attended counts, remaining classes and exam date.
@@ -130,6 +132,21 @@ The signed APK is written to `android/app/build/outputs/apk/release/app-release.
 ### Google Drive backup
 
 The Android app includes a small Capacitor plugin backed by `ACTION_CREATE_DOCUMENT` and `ACTION_OPEN_DOCUMENT`. Google Drive appears in the Android file picker, so backup and restore work without OAuth, API keys or Google Cloud console setup. In the browser, the same buttons fall back to file download/upload.
+
+## Semester timetable paste format
+
+One line per weekday, with `period=subject` tokens. Use a range for lab blocks, quotes for names with spaces, parentheses for a room, and `!` for non-class slots:
+
+```
+MON 1=CN 2=DevOps 3=DAA 4=PPL 5-7="CN LAB(324)"
+TUE 1=CG 2=IPR 3=DAA 4=DevOps 5=CN 6=CG 7=PPL
+WED 1=DAA 2=CN 3=CG 4=DevOps 5-7="DevOps Lab(124)"
+THU 1-4="ACS LAB" 5=IPR 6=PPL 7=SPORTS
+FRI 1=DevOps 2=CG 3=IPR 4=LIB! 5=PPL 6=DAA 7=CG
+SAT 1=PPL 2=CN 3-4="Flutter LAB(124)" 5=DevOps 6=DAA 7=LIB!
+```
+
+The **Semesters** page previews the parsed grid before saving. Referenced subjects are auto-created with zero attendance and the default 75% requirement.
 
 ## Security notes
 

@@ -251,7 +251,7 @@ async function resolveRollCodes(codes: string[]) {
 
 async function plansForStudent(student: { id: string; name: string; roll_number: string | null }, input: BulkInput) {
   const day = await getDayOverview(student.id, input.date)
-  const slots = day.items.filter((item) => item.scheduled && item.status === null)
+  const slots = day.items.filter((item) => item.scheduled && item.status === null && item.isClass && item.subjectId)
   const filtered = input.subject === 'all' ? slots : slots.filter((item) => item.subjectName === input.subject)
   return {
     planned: filtered.map<PlannedMark>((item) => ({
@@ -260,7 +260,7 @@ async function plansForStudent(student: { id: string; name: string; roll_number:
       rollNumber: student.roll_number,
       date: input.date,
       periodNumber: item.periodNumber,
-      subjectId: item.subjectId,
+      subjectId: item.subjectId!,
       subjectName: item.subjectName,
     })),
     conflicts: day.items

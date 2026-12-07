@@ -43,7 +43,8 @@ export function Daily() {
 
   useEffect(() => { void load() }, [date, tick]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  async function mark(periodNumber: number, status: Status, subjectId: string) {
+  async function mark(periodNumber: number, status: Status, subjectId: string | null) {
+    if (!subjectId) return
     setBusy(true)
     setNotice(''); setCreated([])
     try {
@@ -148,23 +149,28 @@ export function Daily() {
                           </div>
                           <p className="mt-1 pl-9 text-[11px] muted">
                             {item.startTime ? `${item.startTime}${item.endTime ? ` – ${item.endTime}` : ''} · ` : ''}
-                            {item.cancellationSource === 'Automatic' ? 'Auto-cancelled at 9 PM' : item.cancellationSource === 'Manual' ? 'Cancelled manually' : item.scheduled ? 'Scheduled' : 'Manual entry'}
+                            {item.room ? `${item.room} · ` : ''}
+                            {!item.isClass ? 'Non-class slot' : item.cancellationSource === 'Automatic' ? 'Auto-cancelled at 9 PM' : item.cancellationSource === 'Manual' ? 'Cancelled manually' : item.scheduled ? 'Scheduled' : 'Manual entry'}
                           </p>
                         </div>
                         {item.recordId && <button className="px-1 text-xs muted" onClick={() => remove(item.recordId!)} aria-label="Delete record">✕</button>}
                       </div>
-                      <div className="mt-3 grid grid-cols-3 gap-2 pl-9">
-                        {STATUSES.map((status) => (
-                          <button
-                            key={status}
-                            disabled={busy}
-                            onClick={() => mark(item.periodNumber, status, item.subjectId)}
-                            className={`rounded-lg border px-2 py-2 text-xs font-medium ${item.status === status ? statusStyle[status] : 'border-line bg-panel text-muted'}`}
-                          >
-                            {status}
-                          </button>
-                        ))}
-                      </div>
+                      {item.isClass ? (
+                        <div className="mt-3 grid grid-cols-3 gap-2 pl-9">
+                          {STATUSES.map((status) => (
+                            <button
+                              key={status}
+                              disabled={busy}
+                              onClick={() => mark(item.periodNumber, status, item.subjectId)}
+                              className={`rounded-lg border px-2 py-2 text-xs font-medium ${item.status === status ? statusStyle[status] : 'border-line bg-panel text-muted'}`}
+                            >
+                              {status}
+                            </button>
+                          ))}
+                        </div>
+                      ) : (
+                        <p className="mt-2 pl-9 text-[11px] muted">No attendance needed for this slot.</p>
+                      )}
                     </div>
                   ))}
                 </div>

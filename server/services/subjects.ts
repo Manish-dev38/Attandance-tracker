@@ -1,5 +1,6 @@
 import { calculateSubject, type CalculationInput, type SubjectCalculation } from '../../shared/calculations.js'
 import { num, query } from '../db.js'
+import { activeSemester } from './semesters.js'
 
 export interface SubjectRow {
   id: string
@@ -39,10 +40,12 @@ const SELECT = `
     ON a.subject_id=s.id AND a.user_id=s.user_id
 `
 
-export async function listSubjects(userId: string): Promise<SubjectWithCalculation[]> {
+export async function listSubjects(userId: string, semesterId?: string | null): Promise<SubjectWithCalculation[]> {
+  let target = semesterId
+  if (target === undefined) target = (await activeSemester(userId))?.id ?? null
   const rows = await query<SubjectRow>(
-    `${SELECT} WHERE s.user_id=$1 GROUP BY s.id ORDER BY s.created_at DESC`,
-    [userId],
+    `${SELECT} WHERE s.user_id=$1 ${target ? 'AND s.semester_id=$2' : ''} GROUP BY s.id ORDER BY s.created_at DESC`,
+    target ? [userId, target] : [userId],
   )
   return rows.map((row) => ({ ...row, calculation: calculateSubject(calculationInput(row)) }))
 }
@@ -64,12 +67,14 @@ export async function createSubject(
     examDate: string | null
   },
 ) {
+  const semester = await activeSemester(userId)
   const rows = await query<{ id: string }>(
     `INSERT INTO subjects
-      (user_id, name, code, required_percentage, historical_held, historical_attended, remaining_classes, exam_date)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id`,
+      (user_id, semester_id, name, code, required_percentage, historical_held, historical_attended, remaining_classes, exam_date)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id`,
     [
       userId,
+      semester?.id ?? null,
       data.name,
       data.code,
       data.requiredPercentage,

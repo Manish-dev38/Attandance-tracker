@@ -38,6 +38,18 @@ import {
   studentDetail,
 } from './services/admin.js'
 import { cancelScheduledPeriods, listAudit, runCatchup } from './services/cancellation.js'
+import {
+  activeSemester,
+  createSemester,
+  getSemester,
+  getSemesterDetail,
+  listSemesters,
+  pasteTimetable,
+  resolveSemesterForDate,
+  setActiveSemester,
+  setPeriodTimes,
+  updateSemester,
+} from './services/semesters.js'
 import { attendanceCsv, backupJson, importAttendanceCsv, restoreBackup, subjectsCsv, toCsv } from './services/data.js'
 import {
   calculationInput,
@@ -55,8 +67,11 @@ import {
   holidaySchema,
   loginSchema,
   parse,
+  pasteSchema,
   period,
+  periodTimeSchema,
   registerSchema,
+  semesterSchema,
   subjectSchema,
   subjectPatchSchema,
   timetableSchema,
@@ -71,6 +86,19 @@ const wrap = (fn: AsyncHandler): RequestHandler => (req, res, next) => {
 }
 
 const idParam = z.object({ id: z.string().uuid() })
+
+async function semesterForRequest(req: Parameters<RequestHandler>[0], res: Parameters<RequestHandler>[1]) {
+  const requested = req.query.semesterId as string | undefined
+  if (requested) {
+    const semester = await getSemester(req.user!.id, requested)
+    if (!semester) {
+      res.status(404).json({ error: 'Semester not found' })
+      return null
+    }
+    return semester
+  }
+  return resolveSemesterForDate(req.user!.id, istDateKey())
+}
 
 // ---------- Auth ----------
 
@@ -265,7 +293,7 @@ api.get('/admin/export/subjects.csv', wrap(async (req, res) => {
 // ---------- Subjects ----------
 
 api.get('/subjects', wrap(async (req, res) => {
-  res.json({ subjects: await listSubjects(req.user!.id) })
+  res.json({ subjects: await listSubjects(req.user!.id, req.query.semesterId as string | undefined) })
 }))
 
 api.post('/subjects', wrap(async (req, res) => {
@@ -351,6 +379,7 @@ api.get('/attendance/history', wrap(async (req, res) => {
     from: req.query.from as string | undefined,
     to: req.query.to as string | undefined,
     q: req.query.q as string | undefined,
+    semesterId: req.query.semesterId as string | undefined,
     page: Math.max(1, Number(req.query.page ?? 1)),
     limit: Math.min(200, Math.max(1, Number(req.query.limit ?? 50))),
   })
@@ -361,31 +390,114 @@ api.get('/attendance/summaries', wrap(async (req, res) => {
   res.json({ summaries: await dailySummaries(req.user!.id) })
 }))
 
+// ---------- Semesters ----------
+
+api.get('/semesters', wrap(async (req, res) => {
+  res.json({ semesters: await listSemesters(req.user!.id) })
+}))
+
+api.post('/semesters', wrap(async (req, res) => {
+  const input = parse(semesterSchema, req.body)
+  if (input.endDate < input.startDate) {
+    res.status(400).json({ error: 'End date must be on or after start date' })
+    return
+  }
+  res.status(201).json({ semester: await createSemester(req.user!.id, input) })
+}))
+
+api.get('/semesters/:id', wrap(async (req, res) => {
+  const { id } = parse(idParam, req.params)
+  const detail = await getSemesterDetail(req.user!.id, id)
+  if (!detail) {
+    res.status(404).json({ error: 'Semester not found' })
+    return
+  }
+  res.json(detail)
+}))
+
+api.put('/semesters/:id', wrap(async (req, res) => {
+  const { id } = parse(idParam, req.params)
+  const input = parse(semesterSchema.partial(), req.body)
+  const semester = await updateSemester(req.user!.id, id, input)
+  if (!semester) {
+    res.status(404).json({ error: 'Semester not found' })
+    return
+  }
+  res.json({ semester })
+}))
+
+api.post('/semesters/:id/activate', wrap(async (req, res) => {
+  const { id } = parse(idParam, req.params)
+  const semester = await setActiveSemester(req.user!.id, id)
+  if (!semester) {
+    res.status(404).json({ error: 'Semester not found' })
+    return
+  }
+  res.json({ semester })
+}))
+
+api.put('/semesters/:id/periods', wrap(async (req, res) => {
+  const { id } = parse(idParam, req.params)
+  const input = parse(z.object({ periods: z.array(periodTimeSchema) }), req.body)
+  const periods = await setPeriodTimes(req.user!.id, id, input.periods)
+  if (!periods) {
+    res.status(404).json({ error: 'Semester not found' })
+    return
+  }
+  res.json({ periods })
+}))
+
+api.post('/semesters/:id/timetable/paste', wrap(async (req, res) => {
+  const { id } = parse(idParam, req.params)
+  const input = parse(pasteSchema, req.body)
+  const result = await pasteTimetable(req.user!.id, id, input.text)
+  if (!result) {
+    res.status(404).json({ error: 'Semester not found' })
+    return
+  }
+  res.json(result)
+}))
+
 // ---------- Timetable ----------
 
 api.get('/timetable', wrap(async (req, res) => {
+  const semester = await semesterForRequest(req, res)
+  if (!semester) return
   res.json({
+    semesterId: semester.id,
     slots: await query(
       `SELECT t.*, s.name AS subject_name, s.code AS subject_code
-       FROM timetable t JOIN subjects s ON s.id=t.subject_id AND s.user_id=t.user_id
-       WHERE t.user_id=$1 ORDER BY t.weekday, t.period_number`,
-      [req.user!.id],
+       FROM timetable t LEFT JOIN subjects s ON s.id=t.subject_id AND s.user_id=t.user_id
+       WHERE t.user_id=$1 AND t.semester_id=$2 ORDER BY t.weekday, t.period_number`,
+      [req.user!.id, semester.id],
     ),
   })
 }))
 
 api.post('/timetable', wrap(async (req, res) => {
   const input = parse(timetableSchema, req.body)
-  const owned = await query('SELECT 1 FROM subjects WHERE user_id=$1 AND id=$2', [req.user!.id, input.subjectId])
-  if (!owned.length) {
-    res.status(404).json({ error: 'Subject not found' })
+  const semesterId = input.semesterId ?? (await semesterForRequest(req, res))?.id
+  if (!semesterId) return
+  if (input.subjectId) {
+    const owned = await query('SELECT 1 FROM subjects WHERE user_id=$1 AND id=$2', [req.user!.id, input.subjectId])
+    if (!owned.length) {
+      res.status(404).json({ error: 'Subject not found' })
+      return
+    }
+  } else if (input.isClass) {
+    res.status(400).json({ error: 'A class period needs a subject' })
     return
   }
   try {
     const rows = await query(
-      `INSERT INTO timetable (user_id, weekday, period_number, subject_id, start_time, end_time, is_active)
-       VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING *`,
-      [req.user!.id, input.weekday, input.periodNumber, input.subjectId, input.startTime, input.endTime, input.isActive],
+      `INSERT INTO timetable
+        (user_id, semester_id, weekday, period_number, subject_id, start_time, end_time, is_active, is_class, block_label, room)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING *`,
+      [
+        req.user!.id, semesterId, input.weekday, input.periodNumber, input.subjectId ?? null,
+        input.startTime ?? null, input.endTime ?? null, input.isActive, input.isClass,
+        input.blockLabel ?? null, input.room ?? null,
+      ],
     )
     res.status(201).json({ slot: rows[0] })
   } catch (error) {
@@ -406,15 +518,18 @@ api.put('/timetable/:id', wrap(async (req, res) => {
     return
   }
   const slot = current[0]
-  const subjectId = input.subjectId ?? slot.subject_id
-  const owned = await query('SELECT 1 FROM subjects WHERE user_id=$1 AND id=$2', [req.user!.id, subjectId])
-  if (!owned.length) {
-    res.status(404).json({ error: 'Subject not found' })
-    return
+  const subjectId = input.subjectId === undefined ? slot.subject_id : input.subjectId
+  if (subjectId) {
+    const owned = await query('SELECT 1 FROM subjects WHERE user_id=$1 AND id=$2', [req.user!.id, subjectId])
+    if (!owned.length) {
+      res.status(404).json({ error: 'Subject not found' })
+      return
+    }
   }
   const rows = await query(
-    `UPDATE timetable SET weekday=$1, period_number=$2, subject_id=$3, start_time=$4, end_time=$5, is_active=$6
-     WHERE user_id=$7 AND id=$8 RETURNING *`,
+    `UPDATE timetable SET weekday=$1, period_number=$2, subject_id=$3, start_time=$4, end_time=$5,
+       is_active=$6, is_class=$7, block_label=$8, room=$9
+     WHERE user_id=$10 AND id=$11 RETURNING *`,
     [
       input.weekday ?? slot.weekday,
       input.periodNumber ?? slot.period_number,
@@ -422,6 +537,9 @@ api.put('/timetable/:id', wrap(async (req, res) => {
       input.startTime === undefined ? slot.start_time : input.startTime,
       input.endTime === undefined ? slot.end_time : input.endTime,
       input.isActive ?? slot.is_active,
+      input.isClass ?? slot.is_class,
+      input.blockLabel === undefined ? slot.block_label : input.blockLabel,
+      input.room === undefined ? slot.room : input.room,
       req.user!.id,
       id,
     ],
@@ -442,15 +560,24 @@ api.delete('/timetable/:id', wrap(async (req, res) => {
 // ---------- Holidays ----------
 
 api.get('/holidays', wrap(async (req, res) => {
-  res.json({ holidays: await query('SELECT * FROM holidays WHERE user_id=$1 ORDER BY holiday_date DESC', [req.user!.id]) })
+  const semester = await semesterForRequest(req, res)
+  if (!semester) return
+  res.json({
+    holidays: await query(
+      'SELECT * FROM holidays WHERE user_id=$1 AND semester_id=$2 ORDER BY holiday_date DESC',
+      [req.user!.id, semester.id],
+    ),
+  })
 }))
 
 api.post('/holidays', wrap(async (req, res) => {
   const input = parse(holidaySchema, req.body)
+  const semester = await semesterForRequest(req, res)
+  if (!semester) return
   try {
     const rows = await query(
-      'INSERT INTO holidays (user_id, holiday_date, description) VALUES ($1,$2,$3) RETURNING *',
-      [req.user!.id, input.holidayDate, input.description],
+      'INSERT INTO holidays (user_id, semester_id, holiday_date, description) VALUES ($1,$2,$3,$4) RETURNING *',
+      [req.user!.id, semester.id, input.holidayDate, input.description],
     )
     res.status(201).json({ holiday: rows[0] })
   } catch (error) {

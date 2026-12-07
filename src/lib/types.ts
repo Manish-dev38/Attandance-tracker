@@ -66,11 +66,14 @@ export interface AttendanceRecord {
 
 export interface DayItem {
   periodNumber: number
-  subjectId: string
+  subjectId: string | null
   scheduledSubject: string
   subjectName: string
   startTime: string | null
   endTime: string | null
+  isClass: boolean
+  blockLabel: string | null
+  room: string | null
   scheduled: boolean
   status: Status | null
   recordId: string | null

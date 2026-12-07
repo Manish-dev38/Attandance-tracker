@@ -13,6 +13,7 @@ const primary = [
 const adminLink = { to: '/admin', label: 'Admin', icon: '★', hint: 'All students & bulk marking' }
 
 const secondary = [
+  { to: '/semesters', label: 'Semesters', icon: '▣', hint: 'Timetables & lab blocks' },
   { to: '/profile', label: 'My profile', icon: '◉', hint: 'Roll number & account' },
   { to: '/planner', label: 'Exam planner', icon: '◇', hint: 'Leave simulator' },
   { to: '/timetable', label: 'Timetable', icon: '▥', hint: 'Periods & holidays' },
