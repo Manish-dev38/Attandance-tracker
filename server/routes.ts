@@ -119,6 +119,12 @@ api.post(
       'INSERT INTO users (name, email, password_hash) VALUES ($1,$2,$3) RETURNING id, name, email',
       [input.name, input.email, hashPassword(input.password)],
     )
+    await createSemester(users[0].id, {
+      name: 'Previous timetable',
+      startDate: '2000-01-01',
+      endDate: '2099-12-31',
+      isActive: false,
+    })
     const admin = isAdminEmail(input.email)
     if (admin) await query('UPDATE users SET is_admin=true WHERE id=$1', [users[0].id])
     const token = await createSession(users[0].id)
@@ -462,7 +468,10 @@ api.post('/semesters/:id/timetable/paste', wrap(async (req, res) => {
 
 api.get('/timetable', wrap(async (req, res) => {
   const semester = await semesterForRequest(req, res)
-  if (!semester) return
+  if (!semester) {
+    res.json({ semesterId: null, slots: [] })
+    return
+  }
   res.json({
     semesterId: semester.id,
     slots: await query(
@@ -477,7 +486,10 @@ api.get('/timetable', wrap(async (req, res) => {
 api.post('/timetable', wrap(async (req, res) => {
   const input = parse(timetableSchema, req.body)
   const semesterId = input.semesterId ?? (await semesterForRequest(req, res))?.id
-  if (!semesterId) return
+  if (!semesterId) {
+    res.status(400).json({ error: 'Create a semester before adding periods' })
+    return
+  }
   if (input.subjectId) {
     const owned = await query('SELECT 1 FROM subjects WHERE user_id=$1 AND id=$2', [req.user!.id, input.subjectId])
     if (!owned.length) {
@@ -561,7 +573,10 @@ api.delete('/timetable/:id', wrap(async (req, res) => {
 
 api.get('/holidays', wrap(async (req, res) => {
   const semester = await semesterForRequest(req, res)
-  if (!semester) return
+  if (!semester) {
+    res.json({ holidays: [] })
+    return
+  }
   res.json({
     holidays: await query(
       'SELECT * FROM holidays WHERE user_id=$1 AND semester_id=$2 ORDER BY holiday_date DESC',
@@ -573,7 +588,10 @@ api.get('/holidays', wrap(async (req, res) => {
 api.post('/holidays', wrap(async (req, res) => {
   const input = parse(holidaySchema, req.body)
   const semester = await semesterForRequest(req, res)
-  if (!semester) return
+  if (!semester) {
+    res.status(400).json({ error: 'Create a semester before adding holidays' })
+    return
+  }
   try {
     const rows = await query(
       'INSERT INTO holidays (user_id, semester_id, holiday_date, description) VALUES ($1,$2,$3,$4) RETURNING *',

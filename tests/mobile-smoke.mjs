@@ -55,16 +55,18 @@ try {
   log('add subject through mobile UI')
 
   await page.getByRole('button', { name: /More/ }).click()
-  await page.getByRole('link', { name: /Timetable/ }).click()
-  await page.getByRole('button', { name: '+ Add period' }).click()
+  await page.getByRole('link', { name: /Semesters/ }).click()
+  await page.getByRole('button', { name: /New semester/ }).click()
+  await page.getByPlaceholder('6th Semester 2026-27').fill('Mobile Smoke Semester')
+  await page.locator('input[type=date]').first().fill('2026-01-01')
+  await page.locator('input[type=date]').nth(1).fill('2027-12-31')
+  await page.getByRole('button', { name: 'Create', exact: true }).click()
+  const dayNames = ['SUN', 'MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT']
   const istDay = new Date(Date.now() + 330 * 60000).getUTCDay()
-  const weekdayValue = ((istDay + 6) % 7) + 1
-  await page.locator('select').first().selectOption(String(weekdayValue))
-  await page.getByRole('button', { name: 'Save period' }).click()
-  const shortDays = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
-  await page.getByRole('button', { name: shortDays[weekdayValue - 1], exact: true }).click()
-  await page.locator('div.card').filter({ hasText: 'Mathematics' }).first().waitFor()
-  log('configure a timetable period')
+  await page.locator('textarea').first().fill(`${dayNames[istDay]} 1=Mathematics`)
+  await page.getByRole('button', { name: 'Save timetable' }).click()
+  await page.locator('div.card').filter({ hasText: 'P1 · Mathematics' }).first().waitFor()
+  log('create semester and configure a timetable period')
 
   await page.getByRole('link', { name: /Day/ }).click()
   await page.getByRole('button', { name: 'Present', exact: true }).first().click()
@@ -72,8 +74,8 @@ try {
   log('mark a class present with one tap')
 
   await page.getByRole('link', { name: /Home/ }).click()
-  await page.getByText('4.8%').first().waitFor()
-  log('dashboard recalculates from historical + recorded counts')
+  await page.getByText('100.0%').first().waitFor()
+  log('dashboard uses the active semester and recalculates')
 
   await page.screenshot({ path: 'screenshots/mobile-dashboard.png', fullPage: true })
   if (errors.length) throw new Error(`Browser errors: ${errors.join(' | ')}`)

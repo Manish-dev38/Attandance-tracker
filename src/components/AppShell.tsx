@@ -16,7 +16,6 @@ const secondary = [
   { to: '/semesters', label: 'Semesters', icon: '▣', hint: 'Timetables & lab blocks' },
   { to: '/profile', label: 'My profile', icon: '◉', hint: 'Roll number & account' },
   { to: '/planner', label: 'Exam planner', icon: '◇', hint: 'Leave simulator' },
-  { to: '/timetable', label: 'Timetable', icon: '▥', hint: 'Periods & holidays' },
   { to: '/audit', label: 'Cancellation audit', icon: '◉', hint: 'Automatic closures' },
   { to: '/backup', label: 'Backup & data', icon: '⇅', hint: 'Drive, CSV, restore' },
 ]
