@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { api, del, post } from '../lib/api'
+import { useRefresh } from '../lib/useRefresh'
 import { addDaysToKey, formatDateKey, istDateKey } from '../../shared/time'
 import type { DayOverview, Status, Subject } from '../lib/types'
 import { Card, EmptyState, ErrorBanner, Modal, Spinner } from '../components/ui'
@@ -23,6 +24,7 @@ export function Daily() {
   const [closeOpen, setCloseOpen] = useState(false)
   const [addOpen, setAddOpen] = useState(false)
   const [form, setForm] = useState({ subjectId: '', periodNumber: 1, status: 'Present' as Status })
+  const tick = useRefresh()
 
   const load = useCallback(async () => {
     setError('')
@@ -39,7 +41,7 @@ export function Daily() {
     }
   }, [date, form.subjectId])
 
-  useEffect(() => { void load() }, [date]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { void load() }, [date, tick]) // eslint-disable-line react-hooks/exhaustive-deps
 
   async function mark(periodNumber: number, status: Status, subjectId: string) {
     setBusy(true)

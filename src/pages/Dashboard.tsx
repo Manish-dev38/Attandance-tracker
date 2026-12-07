@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { api } from '../lib/api'
+import { useRefresh } from '../lib/useRefresh'
 import { formatDateKey } from '../../shared/time'
 import { Card, EmptyState, ErrorBanner, Progress, Spinner, Stat, StatusBadge, percentText, toneForState } from '../components/ui'
 import type { State } from '../lib/types'
@@ -23,12 +24,13 @@ interface DashboardData {
 export function Dashboard() {
   const [data, setData] = useState<DashboardData | null>(null)
   const [error, setError] = useState('')
+  const tick = useRefresh()
 
   useEffect(() => {
     let alive = true
     api<DashboardData>('/dashboard').then((d) => { if (alive) setData(d) }).catch((e) => { if (alive) setError(e.message) })
     return () => { alive = false }
-  }, [])
+  }, [tick])
 
   if (error) return <ErrorBanner message={error} />
   if (!data) return <Spinner />

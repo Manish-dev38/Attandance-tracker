@@ -4,7 +4,9 @@ import { istDateKey } from '../shared/time.js'
 import {
   createSession,
   hashPassword,
+  isAdminEmail,
   rateLimited,
+  requireAdmin,
   requireAuth,
   sessionCookie,
   verifyPassword,
@@ -19,8 +21,24 @@ import {
   updateAttendance,
   upsertAttendance,
 } from './services/attendance.js'
+import {
+  adminAudit,
+  allAttendanceCsv,
+  allSubjectRows,
+  bulkApply,
+  bulkPreview,
+  allSubjectNames,
+  createAdminRecord,
+  getStudent,
+  resolveByRollNumber,
+  listStudents,
+  logAdminEvent,
+  setOwnRollNumber,
+  setRollNumber,
+  studentDetail,
+} from './services/admin.js'
 import { cancelScheduledPeriods, listAudit, runCatchup } from './services/cancellation.js'
-import { attendanceCsv, backupJson, importAttendanceCsv, restoreBackup, subjectsCsv } from './services/data.js'
+import { attendanceCsv, backupJson, importAttendanceCsv, restoreBackup, subjectsCsv, toCsv } from './services/data.js'
 import {
   calculationInput,
   createSubject,
@@ -73,9 +91,11 @@ api.post(
       'INSERT INTO users (name, email, password_hash) VALUES ($1,$2,$3) RETURNING id, name, email',
       [input.name, input.email, hashPassword(input.password)],
     )
+    const admin = isAdminEmail(input.email)
+    if (admin) await query('UPDATE users SET is_admin=true WHERE id=$1', [users[0].id])
     const token = await createSession(users[0].id)
     sessionCookie(res, token)
-    res.status(201).json({ user: users[0] })
+    res.status(201).json({ user: { ...users[0], is_admin: admin, roll_number: null } })
   }),
 )
 
@@ -87,7 +107,7 @@ api.post(
       res.status(429).json({ error: 'Too many login attempts. Please try again later' })
       return
     }
-    const rows = await query<{ id: string; name: string; email: string; password_hash: string }>(
+    const rows = await query<{ id: string; name: string; email: string; password_hash: string; roll_number: string | null }>(
       'SELECT * FROM users WHERE email=$1',
       [input.email],
     )
@@ -95,9 +115,11 @@ api.post(
       res.status(401).json({ error: 'Incorrect email or password' })
       return
     }
+    const admin = isAdminEmail(input.email)
+    await query('UPDATE users SET is_admin=$1 WHERE id=$2 AND is_admin<>$1', [admin, rows[0].id])
     const token = await createSession(rows[0].id)
     sessionCookie(res, token)
-    res.json({ user: { id: rows[0].id, name: rows[0].name, email: rows[0].email } })
+    res.json({ user: { id: rows[0].id, name: rows[0].name, email: rows[0].email, is_admin: admin, roll_number: rows[0].roll_number } })
   }),
 )
 
@@ -141,6 +163,104 @@ api.get('/cron/auto-cancel', cronHandler)
 api.post('/cron/auto-cancel', cronHandler)
 
 api.use(requireAuth)
+
+const rollNumberSchema = z.object({
+  rollNumber: z.string().trim().max(40).regex(/^[A-Za-z0-9\-/]*$/, 'Use letters, numbers, - or /').nullable(),
+})
+
+api.put('/profile/roll-number', wrap(async (req, res) => {
+  const input = parse(rollNumberSchema, req.body)
+  res.json({ user: await setOwnRollNumber(req.user!.id, input.rollNumber) })
+}))
+
+// ---------- Admin ----------
+
+api.use('/admin', requireAdmin)
+
+api.get('/admin/students', wrap(async (req, res) => {
+  res.json({ students: await listStudents(String(req.query.q ?? '')) })
+}))
+
+api.get('/admin/subjects', wrap(async (_req, res) => {
+  res.json({ subjects: await allSubjectNames() })
+}))
+
+api.get('/admin/resolve', wrap(async (req, res) => {
+  const roll = String(req.query.roll ?? '').trim()
+  if (!roll) {
+    res.json({ student: null })
+    return
+  }
+  res.json({ student: await resolveByRollNumber(roll) })
+}))
+
+api.get('/admin/students/:id', wrap(async (req, res) => {
+  const { id } = parse(idParam, req.params)
+  const detail = await studentDetail(req.user!.id, id)
+  if (!detail) {
+    res.status(404).json({ error: 'Student not found' })
+    return
+  }
+  res.json(detail)
+}))
+
+api.put('/admin/students/:id/roll-number', wrap(async (req, res) => {
+  const { id } = parse(idParam, req.params)
+  const input = parse(rollNumberSchema, req.body)
+  const student = await setRollNumber(req.user!.id, id, input.rollNumber)
+  if (!student) {
+    res.status(404).json({ error: 'Student not found' })
+    return
+  }
+  res.json({ student })
+}))
+
+const adminMarkSchema = z.object({
+  studentId: z.string().uuid(),
+  subjectId: z.string().uuid(),
+  attendanceDate: dateKey,
+  periodNumber: period,
+  status: z.enum(['Present', 'Absent', 'Cancelled']),
+})
+
+api.post('/admin/mark/single', wrap(async (req, res) => {
+  const input = parse(adminMarkSchema, req.body)
+  const result = await createAdminRecord(req.user!.id, input.studentId, input)
+  res.status(result.status === 'created' ? 201 : 409).json(result)
+}))
+
+const bulkSchema = z.object({
+  date: dateKey,
+  status: z.enum(['Present', 'Absent', 'Cancelled']),
+  subject: z.string().min(1).default('all'),
+  codes: z.string().min(1),
+})
+
+api.post('/admin/mark/bulk/preview', wrap(async (req, res) => {
+  res.json(await bulkPreview(parse(bulkSchema, req.body)))
+}))
+
+api.post('/admin/mark/bulk/apply', wrap(async (req, res) => {
+  res.json(await bulkApply(req.user!.id, parse(bulkSchema, req.body)))
+}))
+
+api.get('/admin/audit', wrap(async (req, res) => {
+  res.json({ events: await adminAudit() })
+}))
+
+api.get('/admin/export/attendance.csv', wrap(async (req, res) => {
+  await logAdminEvent(req.user!.id, null, 'admin_exported', { type: 'attendance' })
+  res.setHeader('Content-Type', 'text/csv; charset=utf-8')
+  res.setHeader('Content-Disposition', 'attachment; filename="attendwise-all-attendance.csv"')
+  res.send(toCsv(await allAttendanceCsv()))
+}))
+
+api.get('/admin/export/subjects.csv', wrap(async (req, res) => {
+  await logAdminEvent(req.user!.id, null, 'admin_exported', { type: 'subjects' })
+  res.setHeader('Content-Type', 'text/csv; charset=utf-8')
+  res.setHeader('Content-Disposition', 'attachment; filename="attendwise-all-subjects.csv"')
+  res.send(toCsv(await allSubjectRows()))
+}))
 
 // ---------- Subjects ----------
 

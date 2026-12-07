@@ -1,7 +1,13 @@
 export type Status = 'Present' | 'Absent' | 'Cancelled'
 export type State = 'No Data' | 'Safe' | 'At Risk' | 'Critical'
 
-export interface User { id: string; name: string; email: string }
+export interface User {
+  id: string
+  name: string
+  email: string
+  is_admin?: boolean
+  roll_number?: string | null
+}
 
 export interface Calculation {
   totalHeld: number
@@ -53,6 +59,7 @@ export interface AttendanceRecord {
   status: Status
   cancellation_source: 'Manual' | 'Automatic' | null
   cancellation_run_id: string | null
+  recorded_by_admin?: string | null
   created_at: string
   updated_at: string
 }

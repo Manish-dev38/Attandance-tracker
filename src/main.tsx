@@ -14,6 +14,11 @@ import { History } from './pages/History'
 import { Planner } from './pages/Planner'
 import { Audit } from './pages/Audit'
 import { Backup } from './pages/Backup'
+import { Profile } from './pages/Profile'
+import { AdminOverview } from './pages/admin/AdminOverview'
+import { AdminStudent } from './pages/admin/AdminStudent'
+import { AdminMark } from './pages/admin/AdminMark'
+import { AdminAudit } from './pages/admin/AdminAudit'
 import './index.css'
 
 function App() {
@@ -33,6 +38,11 @@ function App() {
         <Route path="planner" element={<Planner />} />
         <Route path="audit" element={<Audit />} />
         <Route path="backup" element={<Backup />} />
+        <Route path="profile" element={<Profile />} />
+        <Route path="admin" element={user?.is_admin ? <AdminOverview /> : <Navigate to="/" replace />} />
+        <Route path="admin/students/:id" element={user?.is_admin ? <AdminStudent /> : <Navigate to="/" replace />} />
+        <Route path="admin/mark" element={user?.is_admin ? <AdminMark /> : <Navigate to="/" replace />} />
+        <Route path="admin/audit" element={user?.is_admin ? <AdminAudit /> : <Navigate to="/" replace />} />
       </Route>
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>

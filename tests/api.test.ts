@@ -6,6 +6,8 @@ import type { AddressInfo } from 'node:net'
 process.env.NODE_ENV = 'test'
 process.env.NO_LISTEN = '1'
 process.env.ENABLE_LAZY_CATCHUP = 'false'
+const adminEmail = `attendwise-admin-${Date.now()}@example.com`
+process.env.ADMIN_EMAILS = adminEmail
 process.env.DATABASE_URL = process.env.DATABASE_URL_TEST ?? process.env.DATABASE_URL
 
 const { app } = await import('../server/index')
@@ -15,11 +17,14 @@ const port = (server.address() as AddressInfo).port
 const base = `http://127.0.0.1:${port}/api`
 const email = `attendwise-test-${Date.now()}@example.com`
 let cookie = ''
+let primaryCookie = ''
+const extraEmails: string[] = []
 
 interface Resp {
   status: number
   body: any
   text: string
+  cookie?: string
 }
 
 async function call(path: string, options: { method?: string; body?: unknown; cookie?: string } = {}): Promise<Resp> {
@@ -39,8 +44,9 @@ async function call(path: string, options: { method?: string; body?: unknown; co
     body = text
   }
   const setCookie = res.headers.get('set-cookie')
-  if (setCookie && setCookie.startsWith('aw_session=')) cookie = setCookie.split(';')[0]
-  return { status: res.status, body, text }
+  const sessionCookie = setCookie?.startsWith('aw_session=') ? setCookie.split(';')[0] : undefined
+  if (sessionCookie) cookie = sessionCookie
+  return { status: res.status, body, text, cookie: sessionCookie }
 }
 
 function ok(resp: Resp, expected = 200) {
@@ -50,10 +56,12 @@ function ok(resp: Resp, expected = 200) {
 
 test('Attendwise end-to-end: real database, calculations and scheduled cancellation', async (t) => {
   let subjectIds: Record<string, string> = {}
+  let adminFixtures: any = null
 
   t.after(async () => {
     await new Promise<void>((resolve) => server.close(() => resolve()))
     await query('DELETE FROM users WHERE email=$1', [email])
+    for (const extra of extraEmails) await query('DELETE FROM users WHERE email=$1', [extra])
     const { pool } = await import('../server/db')
     await pool.end()
   })
@@ -65,6 +73,7 @@ test('Attendwise end-to-end: real database, calculations and scheduled cancellat
     })
     const body = ok(res, 201)
     assert.ok(cookie.startsWith('aw_session='))
+    primaryCookie = cookie
     assert.equal(body.user.email, email)
 
     const dashboard = ok(await call('/dashboard')).overall
@@ -200,8 +209,7 @@ test('Attendwise end-to-end: real database, calculations and scheduled cancellat
       201,
     )
     const run = ok(await call(`/cron/auto-cancel?date=2026-12-02&secret=${process.env.CRON_SECRET}`))
-    const mine = run.results.find((r: any) => r.targetDate === '2026-12-02')
-    assert.equal(mine.skipped, 'holiday')
+    assert.ok(run.results.some((r: any) => r.targetDate === '2026-12-02' && r.skipped === 'holiday'))
     const day = ok(await call('/attendance/day?date=2026-12-02'))
     assert.equal(day.records.length, 0)
   })
@@ -274,6 +282,7 @@ test('Attendwise end-to-end: real database, calculations and scheduled cancellat
         body: { email, password: 'testpassword123' },
       }),
     )
+    primaryCookie = cookie
     const dashboard = ok(await call('/dashboard'))
     assert.equal(dashboard.overall.totalHeld, 13)
     assert.equal(dashboard.subjects.length, 4)
@@ -298,5 +307,101 @@ test('Attendwise end-to-end: real database, calculations and scheduled cancellat
     const restored = ok(await call('/data/restore.json', { method: 'POST', body: backup }))
     assert.ok(restored.subjects >= 4)
     assert.equal(restored.attendance, 0, 'restore does not duplicate existing records')
+  })
+
+  await t.test('admin access control and roll numbers', async () => {
+    extraEmails.push(adminEmail)
+    const adminReg = await call('/auth/register', { method: 'POST', body: { name: 'Admin', email: adminEmail, password: 'adminpass123' } })
+    const adminCookie = adminReg.cookie!
+    ok(adminReg, 201)
+    assert.equal(adminReg.body.user.is_admin, true)
+
+    const denied = await call('/admin/students', { cookie: primaryCookie })
+    assert.equal(denied.status, 403)
+    const allowed = ok(await call('/admin/students', { cookie: adminCookie }))
+    assert.ok(allowed.students.some((s: any) => s.email === email))
+
+    const student2Email = `attendwise-s2-${Date.now()}@example.com`
+    const student3Email = `attendwise-s3-${Date.now()}@example.com`
+    extraEmails.push(student2Email, student3Email)
+    const s2 = ok(await call('/auth/register', { method: 'POST', body: { name: 'Student Two', email: student2Email, password: 'studentpass123' } }), 201)
+    const s3 = ok(await call('/auth/register', { method: 'POST', body: { name: 'Student Three', email: student3Email, password: 'studentpass123' } }), 201)
+    const s2Cookie = s2.cookie!
+    const s3Cookie = s3.cookie!
+    const studentId = ok(await call('/auth/me', { cookie: primaryCookie })).user.id
+
+    ok(await call(`/admin/students/${studentId}/roll-number`, { method: 'PUT', cookie: adminCookie, body: { rollNumber: 'TEST777' } }))
+    ok(await call(`/admin/students/${s2.user.id}/roll-number`, { method: 'PUT', cookie: adminCookie, body: { rollNumber: 'ABC777' } }))
+    ok(await call(`/admin/students/${s3.user.id}/roll-number`, { method: 'PUT', cookie: adminCookie, body: { rollNumber: 'UNIQ123' } }))
+    const duplicate = await call(`/admin/students/${s3.user.id}/roll-number`, { method: 'PUT', cookie: adminCookie, body: { rollNumber: 'test777' } })
+    assert.equal(duplicate.status, 409)
+
+    const self = ok(await call('/profile/roll-number', { method: 'PUT', cookie: adminCookie, body: { rollNumber: 'ADMIN001' } }))
+    assert.equal(self.user.roll_number, 'ADMIN001')
+
+    for (const [cookieValue, name, periodNumber] of [[s2Cookie, 'S2', 1], [s3Cookie, 'S3', 2]] as const) {
+      const subject = ok(await call('/subjects', { method: 'POST', cookie: cookieValue, body: { name: `Subject ${name}`, code: `S${name}` } }), 201)
+      ok(await call('/timetable', { method: 'POST', cookie: cookieValue, body: { weekday: 4, periodNumber, subjectId: subject.subject.id } }), 201)
+    }
+    adminFixtures = { adminCookie, s2Cookie, s3Cookie, s3Id: s3.user.id, studentId }
+  })
+
+  await t.test('bulk 3-digit marking: ambiguity, preview, apply, conflicts and no overwrite', async () => {
+    const { adminCookie, s3Cookie, s3Id, studentId } = adminFixtures
+    const date = '2026-12-10'
+    const payload = { date, status: 'Present', subject: 'all', codes: '777,123,999' }
+
+    const preview = ok(await call('/admin/mark/bulk/preview', { method: 'POST', cookie: adminCookie, body: payload }))
+    assert.ok(preview.ambiguous.some((a: any) => a.code === '777'))
+    assert.ok(preview.notFound.includes('999'))
+    assert.ok(preview.planned.some((p: any) => p.studentId === s3Id && p.periodNumber === 2))
+
+    const applied = ok(await call('/admin/mark/bulk/apply', { method: 'POST', cookie: adminCookie, body: payload }))
+    assert.ok(applied.created.some((c: any) => c.studentId === s3Id))
+    assert.equal(applied.notFound.includes('999'), true)
+    const s3Day = ok(await call(`/attendance/day?date=${date}`, { cookie: s3Cookie }))
+    assert.equal(s3Day.items.find((i: any) => i.periodNumber === 2)?.status, 'Present')
+
+    const secondApply = ok(await call('/admin/mark/bulk/apply', { method: 'POST', cookie: adminCookie, body: payload }))
+    assert.equal(secondApply.created.length, 0)
+    assert.ok(secondApply.conflicts.some((c: any) => c.studentId === s3Id))
+
+    ok(await call(`/admin/students/${studentId}/roll-number`, { method: 'PUT', cookie: adminCookie, body: { rollNumber: 'PRIM456' } }))
+    const uniquePayload = { date, status: 'Present', subject: 'all', codes: '456' }
+    const uniqueApply = ok(await call('/admin/mark/bulk/apply', { method: 'POST', cookie: adminCookie, body: uniquePayload }))
+    assert.ok(uniqueApply.created.length >= 1)
+    ok(await call('/attendance', { method: 'POST', cookie: primaryCookie, body: { subjectId: subjectIds.MA101, attendanceDate: date, periodNumber: 1, status: 'Absent' } }), 201)
+    const before = ok(await call(`/attendance/day?date=${date}`, { cookie: primaryCookie }))
+    assert.equal(before.items.find((i: any) => i.periodNumber === 1)?.status, 'Absent')
+    const overwriteAttempt = ok(await call('/admin/mark/bulk/apply', { method: 'POST', cookie: adminCookie, body: uniquePayload }))
+    assert.equal(overwriteAttempt.created.length, 0)
+    const after = ok(await call(`/attendance/day?date=${date}`, { cookie: primaryCookie }))
+    assert.equal(after.items.find((i: any) => i.periodNumber === 1)?.status, 'Absent')
+  })
+
+  await t.test('admin manual marking, audit and exports', async () => {
+    const { adminCookie, s3Cookie, s3Id } = adminFixtures
+    const date = '2026-12-10'
+    const resolved = ok(await call('/admin/resolve?roll=UNIQ123', { cookie: adminCookie }))
+    assert.equal(resolved.student.id, s3Id)
+    const detail = ok(await call(`/admin/students/${s3Id}`, { cookie: adminCookie }))
+    const subject = detail.subjects[0]
+    const manual = { studentId: s3Id, subjectId: subject.id, attendanceDate: date, periodNumber: 3, status: 'Absent' }
+    const created = await call('/admin/mark/single', { method: 'POST', cookie: adminCookie, body: manual })
+    ok(created, 201)
+    const conflict = await call('/admin/mark/single', { method: 'POST', cookie: adminCookie, body: manual })
+    assert.equal(conflict.status, 409)
+    const day = ok(await call(`/attendance/day?date=${date}`, { cookie: s3Cookie }))
+    assert.equal(day.items.find((i: any) => i.periodNumber === 3)?.status, 'Absent')
+
+    const audit = ok(await call('/admin/audit', { cookie: adminCookie })).events
+    assert.ok(audit.some((e: any) => e.action === 'admin_marked'))
+    assert.ok(audit.some((e: any) => e.action === 'admin_viewed'))
+    const attendanceCsv = ok(await call('/admin/export/attendance.csv', { cookie: adminCookie }))
+    assert.match(attendanceCsv, /UNIQ123/)
+    const subjectsCsv = ok(await call('/admin/export/subjects.csv', { cookie: adminCookie }))
+    assert.match(subjectsCsv, /safe_leaves/)
+    const auditAfter = ok(await call('/admin/audit', { cookie: adminCookie })).events
+    assert.ok(auditAfter.some((e: any) => e.action === 'admin_exported'))
   })
 })

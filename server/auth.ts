@@ -6,6 +6,22 @@ export interface AuthUser {
   id: string
   name: string
   email: string
+  is_admin: boolean
+  roll_number: string | null
+}
+
+export function isAdminEmail(email: string): boolean {
+  const list = (process.env.ADMIN_EMAILS ?? '')
+    .split(',')
+    .map((value) => value.trim().toLowerCase())
+    .filter(Boolean)
+  return list.includes(email.trim().toLowerCase())
+}
+
+async function syncAdminFlag(userId: string, email: string): Promise<boolean> {
+  const expected = isAdminEmail(email)
+  await query('UPDATE users SET is_admin=$1 WHERE id=$2 AND is_admin<>$1', [expected, userId])
+  return expected
 }
 
 declare global {
@@ -60,7 +76,7 @@ export async function requireAuth(req: Request, res: Response, next: NextFunctio
     return
   }
   const rows = await query<AuthUser>(
-    `SELECT u.id, u.name, u.email FROM sessions s
+    `SELECT u.id, u.name, u.email, u.is_admin, u.roll_number FROM sessions s
      JOIN users u ON u.id = s.user_id
      WHERE s.token_hash = $1 AND s.expires_at > now()`,
     [tokenHash(token)],
@@ -69,9 +85,19 @@ export async function requireAuth(req: Request, res: Response, next: NextFunctio
     res.status(401).json({ error: 'Your session has expired. Please log in again' })
     return
   }
+  const admin = await syncAdminFlag(rows[0].id, rows[0].email)
+  rows[0].is_admin = admin
   req.user = rows[0]
   req.sessionToken = token
   void maybeCatchUp()
+  next()
+}
+
+export async function requireAdmin(req: Request, res: Response, next: NextFunction) {
+  if (!req.user?.is_admin) {
+    res.status(403).json({ error: 'Admin access required' })
+    return
+  }
   next()
 }
 

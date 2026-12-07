@@ -10,7 +10,10 @@ const primary = [
   { to: '/history', label: 'History', icon: '◷' },
 ]
 
+const adminLink = { to: '/admin', label: 'Admin', icon: '★', hint: 'All students & bulk marking' }
+
 const secondary = [
+  { to: '/profile', label: 'My profile', icon: '◉', hint: 'Roll number & account' },
   { to: '/planner', label: 'Exam planner', icon: '◇', hint: 'Leave simulator' },
   { to: '/timetable', label: 'Timetable', icon: '▥', hint: 'Periods & holidays' },
   { to: '/audit', label: 'Cancellation audit', icon: '◉', hint: 'Automatic closures' },
@@ -34,7 +37,8 @@ export function AppShell({ children }: { children: ReactNode }) {
   const [moreOpen, setMoreOpen] = useState(false)
   const location = useLocation()
   const navigate = useNavigate()
-  const inMore = secondary.some((item) => location.pathname.startsWith(item.to))
+  const links = user?.is_admin ? [...secondary, adminLink] : secondary
+  const inMore = links.some((item) => location.pathname.startsWith(item.to))
 
   async function logout() {
     await post('/auth/logout', {}).catch(() => {})
@@ -52,7 +56,7 @@ export function AppShell({ children }: { children: ReactNode }) {
       <aside className="fixed inset-y-0 left-0 hidden w-60 flex-col border-r border-line bg-panel px-4 py-6 lg:flex">
         {logo()}
         <nav className="mt-8 space-y-1">
-          {[...primary, ...secondary].map((item) => (
+          {[...primary, ...links].map((item) => (
             <NavLink key={item.to} to={item.to} end={item.to === '/'} className={linkClass}>
               <span className="w-5 text-center text-base">{item.icon}</span>{item.label}
             </NavLink>
@@ -94,7 +98,7 @@ export function AppShell({ children }: { children: ReactNode }) {
             <div className="mx-auto mb-4 h-1 w-10 rounded-full bg-line" />
             <p className="mb-3 font-semibold">More</p>
             <div className="space-y-1">
-              {secondary.map((item) => (
+              {links.map((item) => (
                 <NavLink key={item.to} to={item.to} onClick={() => setMoreOpen(false)} className={linkClass}>
                   <span className="w-5 text-center text-base">{item.icon}</span>
                   <span><span className="block">{item.label}</span><span className="block text-xs muted">{item.hint}</span></span>

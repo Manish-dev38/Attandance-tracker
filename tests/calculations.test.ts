@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { calculateSubject, simulate } from '../shared/calculations'
+import { matchesRollSuffix, parseRollCodes } from '../shared/bulk'
 
 const base = {
   historicalHeld: 0,
@@ -62,6 +63,20 @@ test('simulator caps missed classes at the remaining count', () => {
   const r = calculateSubject({ ...base, recordedPresent: 10, recordedAbsent: 2, remainingClasses: 2 })
   assert.equal(r.scenarios[3].missedClasses, 2)
   assert.equal(r.scenarios[3].projectedPercentage, 71.4)
+})
+
+test('bulk codes are split, deduplicated and capped', () => {
+  const input = Array.from({ length: 210 }, (_, i) => String(i % 1000).padStart(3, '0')).join(',')
+  const codes = parseRollCodes(input)
+  assert.equal(codes.length, 200)
+  assert.equal(new Set(codes).size, codes.length)
+  assert.deepEqual(parseRollCodes('041, 052\n103 041'), ['041', '052', '103'])
+})
+
+test('three-digit codes match only the suffix of a full roll number', () => {
+  assert.equal(matchesRollSuffix('2026CS041', '041'), true)
+  assert.equal(matchesRollSuffix('2026CS0411', '041'), false)
+  assert.equal(matchesRollSuffix(null, '041'), false)
 })
 
 test('safe leaves are floored at zero and capped at remaining classes', () => {
