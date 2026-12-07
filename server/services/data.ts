@@ -1,5 +1,6 @@
 import { query } from '../db.js'
 import { history, upsertAttendance } from './attendance.js'
+import { activeSemester } from './semesters.js'
 import { listSubjects } from './subjects.js'
 
 function escapeCell(value: unknown): string {
@@ -109,18 +110,22 @@ export async function subjectsCsv(userId: string) {
 }
 
 export async function backupJson(userId: string) {
-  const [subjects, timetable, holidays, attendance, audit] = await Promise.all([
+  const [semesters, semesterPeriods, subjects, timetable, holidays, attendance, audit] = await Promise.all([
+    query('SELECT * FROM semesters WHERE user_id=$1 ORDER BY start_date', [userId]),
+    query('SELECT sp.* FROM semester_periods sp JOIN semesters s ON s.id=sp.semester_id WHERE s.user_id=$1', [userId]),
     query('SELECT * FROM subjects WHERE user_id=$1 ORDER BY created_at', [userId]),
-    query('SELECT * FROM timetable WHERE user_id=$1 ORDER BY period_number', [userId]),
+    query('SELECT * FROM timetable WHERE user_id=$1 ORDER BY weekday, period_number', [userId]),
     query('SELECT * FROM holidays WHERE user_id=$1 ORDER BY holiday_date', [userId]),
     query('SELECT * FROM attendance_records WHERE user_id=$1 ORDER BY attendance_date, period_number', [userId]),
     query('SELECT * FROM audit_events WHERE user_id=$1 ORDER BY created_at', [userId]),
   ])
   return {
     format: 'attendwise-backup',
-    version: 1,
+    version: 2,
     exportedAt: new Date().toISOString(),
     timezone: 'Asia/Kolkata',
+    semesters,
+    semesterPeriods,
     subjects,
     timetable,
     holidays,
@@ -190,6 +195,47 @@ export async function restoreBackup(userId: string, payload: unknown) {
     throw error
   }
   const idMap = new Map<string, string>()
+  const semesterMap = new Map<string, string>()
+  const currentActive = await activeSemester(userId)
+  for (const semester of (backup.semesters ?? []) as Array<Record<string, unknown>>) {
+    const existing = await query<{ id: string }>(
+      'SELECT id FROM semesters WHERE user_id=$1 AND name=$2 ORDER BY created_at LIMIT 1',
+      [userId, String(semester.name ?? '')],
+    )
+    if (existing.length) {
+      semesterMap.set(String(semester.id), existing[0].id)
+      continue
+    }
+    const inserted = await query<{ id: string }>(
+      `INSERT INTO semesters (user_id, name, start_date, end_date, is_active, default_room)
+       VALUES ($1,$2,$3,$4,false,$5) RETURNING id`,
+      [
+        userId,
+        String(semester.name ?? 'Restored semester'),
+        String(semester.start_date ?? '2000-01-01'),
+        String(semester.end_date ?? '2099-12-31'),
+        semester.default_room ?? null,
+      ],
+    )
+    semesterMap.set(String(semester.id), inserted[0].id)
+  }
+  for (const period of (backup.semesterPeriods ?? []) as Array<Record<string, unknown>>) {
+    const semesterId = semesterMap.get(String(period.semester_id))
+    if (!semesterId) continue
+    await query(
+      `INSERT INTO semester_periods (semester_id, period_number, start_time, end_time, is_break, label)
+       VALUES ($1,$2,$3,$4,$5,$6)
+       ON CONFLICT (semester_id, period_number) DO NOTHING`,
+      [
+        semesterId,
+        Number(period.period_number),
+        period.start_time ?? null,
+        period.end_time ?? null,
+        period.is_break === true,
+        period.label ?? null,
+      ],
+    )
+  }
   for (const subject of backup.subjects as Array<Record<string, unknown>>) {
     const id = await findOrCreateSubject(
       userId,
@@ -199,33 +245,39 @@ export async function restoreBackup(userId: string, payload: unknown) {
     idMap.set(String(subject.id), id)
     await query(
       `UPDATE subjects SET required_percentage=$1, historical_held=$2, historical_attended=$3,
-        remaining_classes=$4, exam_date=$5 WHERE id=$6`,
+        remaining_classes=$4, exam_date=$5, semester_id=COALESCE(semester_id, $6) WHERE id=$7`,
       [
         Number(subject.required_percentage ?? 75),
         Number(subject.historical_held ?? 0),
         Number(subject.historical_attended ?? 0),
         Number(subject.remaining_classes ?? 0),
         subject.exam_date ?? null,
+        semesterMap.get(String(subject.semester_id)) ?? currentActive?.id ?? null,
         id,
       ],
     )
   }
   let timetableRestored = 0
   for (const slot of (backup.timetable ?? []) as Array<Record<string, unknown>>) {
-    const subjectId = idMap.get(String(slot.subject_id))
-    if (!subjectId) continue
+    const subjectId = slot.subject_id ? idMap.get(String(slot.subject_id)) ?? null : null
+    const semesterId = semesterMap.get(String(slot.semester_id)) ?? currentActive?.id ?? null
     await query(
-      `INSERT INTO timetable (user_id, weekday, period_number, subject_id, start_time, end_time, is_active)
-       VALUES ($1,$2,$3,$4,$5,$6,$7)
-       ON CONFLICT (user_id, weekday, period_number) DO NOTHING`,
+      `INSERT INTO timetable
+        (user_id, semester_id, weekday, period_number, subject_id, start_time, end_time, is_active, is_class, block_label, room)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)
+       ON CONFLICT (user_id, semester_id, weekday, period_number) DO NOTHING`,
       [
         userId,
+        semesterId,
         Number(slot.weekday),
         Number(slot.period_number),
         subjectId,
         slot.start_time ?? null,
         slot.end_time ?? null,
         slot.is_active !== false,
+        slot.is_class !== false,
+        slot.block_label ?? null,
+        slot.room ?? null,
       ],
     )
     timetableRestored++
@@ -233,9 +285,14 @@ export async function restoreBackup(userId: string, payload: unknown) {
   let holidaysRestored = 0
   for (const holiday of (backup.holidays ?? []) as Array<Record<string, unknown>>) {
     await query(
-      `INSERT INTO holidays (user_id, holiday_date, description) VALUES ($1,$2,$3)
+      `INSERT INTO holidays (user_id, semester_id, holiday_date, description) VALUES ($1,$2,$3,$4)
        ON CONFLICT (user_id, holiday_date) DO NOTHING`,
-      [userId, String(holiday.holiday_date), String(holiday.description ?? '')],
+      [
+        userId,
+        semesterMap.get(String(holiday.semester_id)) ?? currentActive?.id ?? null,
+        String(holiday.holiday_date),
+        String(holiday.description ?? ''),
+      ],
     )
     holidaysRestored++
   }

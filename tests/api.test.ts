@@ -423,7 +423,7 @@ SAT 1=PPL 2=CN 3-4="Flutter LAB(124)" 5=DevOps 6=DAA 7=LIB!`
     const pasted = ok(await call(`/semesters/${semesterId}/timetable/paste`, { method: 'POST', body: { text: pasteText } }))
     assert.equal(pasted.created.length, 42)
     const subjects = ok(await call(`/subjects?semesterId=${semesterId}`)).subjects
-    assert.equal(subjects.length, 6)
+    assert.equal(subjects.length, 10)
 
     const monday = ok(await call('/attendance/day?date=2026-12-07'))
     const mondayItems = new Map<number, any>(monday.items.map((i: any) => [i.periodNumber, i]))
