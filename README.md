@@ -4,6 +4,7 @@ Personal college attendance tracker — React + Vite on the inside, a real Andro
 
 ## What works
 
+- Role-gated admin area (`/admin`) for emails listed in `ADMIN_EMAILS`: all-student overview, read-only student history, roll numbers, bulk three-digit marking with preview/confirm, single-student manual marking, audit and CSV exports.
 - Email/password accounts with httpOnly cookie sessions and per-user data isolation.
 - Subjects with their own required percentage, historical held/attended counts, remaining classes and exam date.
 - Daily attendance by period with Present / Absent / Cancelled, duplicate prevention, historical corrections and deletion.
@@ -71,6 +72,7 @@ Open `http://localhost:5173`.
 | `DATABASE_URL_TEST` | Dedicated test database used by integration tests |
 | `SESSION_SECRET` | Reserved for future signed-token use; sessions are opaque DB tokens |
 | `CRON_SECRET` | Bearer secret required by the cron endpoint |
+| `ADMIN_EMAILS` | Comma-separated emails that receive admin access at login |
 | `PORT` | API port (default 3001) |
 | `APP_URL` | Public app URL for deployment notes |
 
