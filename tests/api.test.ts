@@ -453,6 +453,8 @@ SAT 1=PPL 2=CN 3-4="Flutter LAB(124)" 5=DevOps 6=DAA 7=LIB!`
     assert.ok(history.total >= 7)
 
     const { adminCookie } = adminFixtures
+    const primaryDay = ok(await call('/attendance/day?date=2026-12-14', { cookie: primaryCookie }))
+    assert.ok(primaryDay.counts.scheduled >= 7, JSON.stringify(primaryDay).slice(0, 500))
     const bulkPayload = { date: '2026-12-14', status: 'Present' as const, subject: 'all', codes: '456' }
     const bulkPreview = ok(await call('/admin/mark/bulk/preview', { method: 'POST', cookie: adminCookie, body: bulkPayload }))
     assert.ok(bulkPreview.planned.length >= 7, JSON.stringify(bulkPreview).slice(0, 600))
