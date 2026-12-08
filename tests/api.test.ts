@@ -408,11 +408,12 @@ test('Attendwise end-to-end: real database, calculations and scheduled cancellat
   await t.test('semesters: paste timetable, active schedule, lab blocks and non-class slots', async () => {
     const created = ok(await call('/semesters', {
       method: 'POST',
+      cookie: primaryCookie,
       body: { name: '6th Semester 2026-27', startDate: '2026-07-06', endDate: '2027-04-30', defaultRoom: '306', isActive: true },
     }), 201)
     const semesterId = created.semester.id
     assert.equal(created.semester.is_active, true)
-    assert.ok((ok(await call('/semesters')).semesters).some((s: any) => s.id === semesterId))
+    assert.ok((ok(await call('/semesters', { cookie: primaryCookie })).semesters).some((s: any) => s.id === semesterId))
 
     const pasteText = `MON 1=CN 2=DevOps 3=DAA 4=PPL 5-7="CN LAB(324)"
 TUE 1=CG 2=IPR 3=DAA 4=DevOps 5=CN 6=CG 7=PPL
@@ -420,12 +421,12 @@ WED 1=DAA 2=CN 3=CG 4=DevOps 5-7="DevOps Lab(124)"
 THU 1-4="ACS LAB" 5=IPR 6=PPL 7=SPORTS
 FRI 1=DevOps 2=CG 3=IPR 4=LIB! 5=PPL 6=DAA 7=CG
 SAT 1=PPL 2=CN 3-4="Flutter LAB(124)" 5=DevOps 6=DAA 7=LIB!`
-    const pasted = ok(await call(`/semesters/${semesterId}/timetable/paste`, { method: 'POST', body: { text: pasteText } }))
+    const pasted = ok(await call(`/semesters/${semesterId}/timetable/paste`, { method: 'POST', cookie: primaryCookie, body: { text: pasteText } }))
     assert.equal(pasted.created.length, 42)
-    const subjects = ok(await call(`/subjects?semesterId=${semesterId}`)).subjects
+    const subjects = ok(await call(`/subjects?semesterId=${semesterId}`, { cookie: primaryCookie })).subjects
     assert.equal(subjects.length, 10)
 
-    const monday = ok(await call('/attendance/day?date=2026-12-07'))
+    const monday = ok(await call('/attendance/day?date=2026-12-07', { cookie: primaryCookie }))
     const mondayItems = new Map<number, any>(monday.items.map((i: any) => [i.periodNumber, i]))
     assert.equal(mondayItems.get(1)?.subjectName, 'CN')
     assert.equal(mondayItems.get(5)?.blockLabel, 'CN LAB')
@@ -434,22 +435,23 @@ SAT 1=PPL 2=CN 3-4="Flutter LAB(124)" 5=DevOps 6=DAA 7=LIB!`
 
     ok(await call('/attendance', {
       method: 'POST',
+      cookie: primaryCookie,
       body: { subjectId: mondayItems.get(1).subjectId, attendanceDate: '2026-12-07', periodNumber: 1, status: 'Present' },
     }), 201)
-    const run = ok(await call('/cron/test', { method: 'POST', body: { date: '2026-12-07' } }))
+    const run = ok(await call('/cron/test', { method: 'POST', cookie: primaryCookie, body: { date: '2026-12-07' } }))
     assert.equal(run.recordsCreated, 6)
-    const after = ok(await call('/attendance/day?date=2026-12-07'))
+    const after = ok(await call('/attendance/day?date=2026-12-07', { cookie: primaryCookie }))
     const afterItems = new Map<number, any>(after.items.map((i: any) => [i.periodNumber, i]))
     assert.equal(afterItems.get(1)?.status, 'Present')
     assert.equal(afterItems.get(2)?.status, 'Cancelled')
     assert.equal(afterItems.get(5)?.cancellationSource, 'Automatic')
 
-    const thursday = ok(await call('/attendance/day?date=2026-12-10'))
+    const thursday = ok(await call('/attendance/day?date=2026-12-10', { cookie: primaryCookie }))
     const sports = thursday.items.find((i: any) => i.periodNumber === 7)
     assert.equal(sports?.subjectName, 'SPORTS')
     assert.equal(sports?.isClass, false)
 
-    const history = ok(await call(`/attendance/history?semesterId=${semesterId}&limit=100`))
+    const history = ok(await call(`/attendance/history?semesterId=${semesterId}&limit=100`, { cookie: primaryCookie }))
     assert.ok(history.total >= 7)
 
     const { adminCookie } = adminFixtures
