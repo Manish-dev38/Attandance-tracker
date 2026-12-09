@@ -51,6 +51,7 @@ SAT 1=PPL 2=CN 3-4="Flutter LAB(124)" 5=DevOps 6=DAA 7=LIB!`
 
 export function Semesters() {
   const [semesters, setSemesters] = useState<Semester[]>([])
+  const [selectedId, setSelectedId] = useState<string | null>(null)
   const [detail, setDetail] = useState<Detail | null>(null)
   const [subjects, setSubjects] = useState<Subject[]>([])
   const [loading, setLoading] = useState(true)
@@ -83,9 +84,9 @@ export function Semesters() {
   useEffect(() => { void loadList() }, [loadList])
   useEffect(() => {
     if (!semesters.length) return
-    const active = semesters.find((s) => s.is_active) ?? semesters[0]
-    void loadDetail(active.id)
-  }, [semesters, loadDetail])
+    const target = selectedId ?? semesters.find((s) => s.is_active)?.id ?? semesters[0].id
+    if (target !== detail?.semester.id) void loadDetail(target)
+  }, [semesters, selectedId, detail?.semester.id, loadDetail])
 
   async function createSemester() {
     try {
@@ -95,6 +96,7 @@ export function Semesters() {
       })
       setCreateOpen(false)
       setNewSemester({ name: '', startDate: '', endDate: '', defaultRoom: '', isActive: true })
+      setSelectedId(result.semester.id)
       await loadList()
       await loadDetail(result.semester.id)
       setNotice('Semester created. Add its timetable below.')
@@ -102,14 +104,14 @@ export function Semesters() {
   }
 
   async function activate(id: string) {
-    try { await post(`/semesters/${id}/activate`, {}); await loadList(); await loadDetail(id); setNotice('Semester is now active.') }
+    try { await post(`/semesters/${id}/activate`, {}); setSelectedId(id); await loadList(); await loadDetail(id); setNotice('Semester is now active.') }
     catch (e) { setError(e instanceof Error ? e.message : 'Could not activate') }
   }
 
   async function savePeriods() {
     if (!detail) return
     try {
-      await put(`/semesters/${detail.semester.id}/periods`, {
+      await put(`/semesters/${selectedId ?? detail.semester.id}/periods`, {
         periods: periods.map((p) => ({
           periodNumber: p.period_number,
           startTime: p.start_time,
@@ -126,7 +128,7 @@ export function Semesters() {
   async function savePaste() {
     if (!detail) return
     try {
-      const result = await post<{ created: unknown[] }>(`/semesters/${detail.semester.id}/timetable/paste`, { text: paste })
+      const result = await post<{ created: unknown[] }>(`/semesters/${selectedId ?? detail.semester.id}/timetable/paste`, { text: paste })
       await loadDetail(detail.semester.id)
       await loadList()
       setNotice(`Timetable saved: ${result.created.length} period(s).`)
@@ -192,7 +194,7 @@ export function Semesters() {
           <div className="space-y-2">
             {semesters.map((s) => (
               <div key={s.id} className={`flex flex-wrap items-center justify-between gap-2 rounded-xl border px-3 py-2 ${s.is_active ? 'border-accent bg-accent/10' : 'border-line bg-panel2'}`}>
-                <button className="min-w-0 text-left" onClick={() => void loadDetail(s.id)}>
+                <button className="min-w-0 text-left" onClick={() => { setSelectedId(s.id); void loadDetail(s.id) }}>
                   <p className="truncate font-semibold">{s.name} {s.is_active && <span className="chip ml-2 border-accent/40 text-accent">Active</span>}</p>
                   <p className="text-xs muted">{formatDateKey(s.start_date)} – {formatDateKey(s.end_date)} · {s.slots} periods · {s.subjects} subjects</p>
                 </button>

@@ -20,6 +20,7 @@ const context = await browser.newContext({
 const page = await context.newPage()
 const errors = []
 page.on('pageerror', (e) => errors.push(String(e)))
+page.on('response', (r) => { if (r.url().includes('/api/')) console.log('API', r.status(), r.url()) })
 page.on('console', (m) => {
   if (m.type() === 'error') {
     const text = m.text()
