@@ -178,7 +178,15 @@ export async function runCatchup(trigger: 'cron' | 'catchup' = 'catchup', now = 
   const results: RunResult[] = []
   for (const user of users) {
     for (const date of dates) {
-      results.push(await cancelScheduledPeriods(user.id, date, trigger))
+      const stillExists = await query('SELECT 1 FROM users WHERE id=$1', [user.id])
+      if (!stillExists.length) break
+      try {
+        results.push(await cancelScheduledPeriods(user.id, date, trigger))
+      } catch (error) {
+        // The account may be deleted between the existence check and the insert.
+        console.warn('Catch-up skipped a user that disappeared', error)
+        break
+      }
     }
   }
   return {

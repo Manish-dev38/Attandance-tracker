@@ -54,7 +54,8 @@ try {
   await page.locator('div.card').filter({ hasText: 'Mathematics' }).first().waitFor()
   log('add subject through mobile UI')
 
-  await page.getByRole('button', { name: /More/ }).click()
+  await page.getByRole('button', { name: /Menu/ }).click()
+  await page.screenshot({ path: 'screenshots/mobile-menu.png' })
   await page.getByRole('link', { name: /Semesters/ }).click()
   await page.getByRole('button', { name: /New semester/ }).click()
   await page.getByPlaceholder('6th Semester 2026-27').fill('Mobile Smoke Semester')
@@ -65,10 +66,16 @@ try {
   const istDay = new Date(Date.now() + 330 * 60000).getUTCDay()
   await page.locator('textarea').first().fill(`${dayNames[istDay]} 1=Mathematics`)
   await page.getByRole('button', { name: 'Save timetable' }).click()
+  const weekdayValue = ((istDay + 6) % 7) + 1
+  const shortDays = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
+  await page.getByRole('button', { name: shortDays[weekdayValue - 1], exact: true }).click()
   await page.locator('div.card').filter({ hasText: 'P1 · Mathematics' }).first().waitFor()
   log('create semester and configure a timetable period')
 
   await page.getByRole('link', { name: /Day/ }).click()
+  await page.getByRole('heading', { name: 'Mark attendance' }).waitFor()
+  await page.getByRole('button', { name: 'Present', exact: true }).first().waitFor()
+  await page.screenshot({ path: 'screenshots/mobile-day.png' })
   await page.getByRole('button', { name: 'Present', exact: true }).first().click()
   await page.getByText('Period 1 marked present.').waitFor()
   log('mark a class present with one tap')

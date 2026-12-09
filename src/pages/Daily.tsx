@@ -156,13 +156,13 @@ export function Daily() {
                         {item.recordId && <button className="px-1 text-xs muted" onClick={() => remove(item.recordId!)} aria-label="Delete record">✕</button>}
                       </div>
                       {item.isClass ? (
-                        <div className="mt-3 grid grid-cols-3 gap-2 pl-9">
+                        <div className="mt-3 grid grid-cols-3 gap-1.5">
                           {STATUSES.map((status) => (
                             <button
                               key={status}
                               disabled={busy}
                               onClick={() => mark(item.periodNumber, status, item.subjectId)}
-                              className={`rounded-lg border px-2 py-2 text-xs font-medium ${item.status === status ? statusStyle[status] : 'border-line bg-panel text-muted'}`}
+                              className={`rounded-lg border px-1 py-2 text-[11px] font-medium whitespace-nowrap ${item.status === status ? statusStyle[status] : 'border-line bg-panel text-muted'}`}
                             >
                               {status}
                             </button>
