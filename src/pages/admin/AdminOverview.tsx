@@ -18,6 +18,7 @@ interface Student {
 
 export function AdminOverview() {
   const [students, setStudents] = useState<Student[]>([])
+  const [screenTime, setScreenTime] = useState<Record<string, { minutes: number; shared: boolean }>>({})
   const [query, setQuery] = useState('')
   const [sort, setSort] = useState<'percentage' | 'roll'>('percentage')
   const [loading, setLoading] = useState(true)
@@ -26,8 +27,15 @@ export function AdminOverview() {
   useEffect(() => {
     let alive = true
     setLoading(true)
-    api<{ students: Student[] }>(`/admin/students?q=${encodeURIComponent(query)}`)
-      .then((r) => { if (alive) setStudents(r.students) })
+    Promise.all([
+      api<{ students: Student[] }>(`/admin/students?q=${encodeURIComponent(query)}`),
+      api<{ students: Array<{ userId: string; todayMinutes: number; shared: boolean }> }>('/admin/screentime'),
+    ])
+      .then(([studentResult, timeResult]) => {
+        if (!alive) return
+        setStudents(studentResult.students)
+        setScreenTime(Object.fromEntries(timeResult.students.map((s) => [s.userId, { minutes: s.todayMinutes, shared: s.shared }])))
+      })
       .catch((e) => { if (alive) setError(e.message) })
       .finally(() => { if (alive) setLoading(false) })
     return () => { alive = false }
@@ -75,6 +83,9 @@ export function AdminOverview() {
               <div className="mt-3 flex justify-between text-xs muted">
                 <span>{s.totalAttended}/{s.totalHeld} attended</span>
                 <span>{s.safeLeaves} safe leaves</span>
+              </div>
+              <div className="mt-1 text-xs muted">
+                Screen time today: {screenTime[s.id]?.shared ? `${Math.floor((screenTime[s.id].minutes ?? 0) / 60)}h ${(screenTime[s.id].minutes ?? 0) % 60}m` : 'Not shared'}
               </div>
             </Link>
           ))}

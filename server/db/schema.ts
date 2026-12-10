@@ -110,6 +110,20 @@ CREATE TABLE IF NOT EXISTS holidays (
 );
 CREATE INDEX IF NOT EXISTS holidays_user_date_idx ON holidays(user_id, holiday_date);
 
+CREATE TABLE IF NOT EXISTS screen_time_daily (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  usage_date date NOT NULL,
+  package_name text NOT NULL,
+  app_label text NOT NULL,
+  minutes integer NOT NULL DEFAULT 0 CHECK (minutes >= 0),
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT screen_time_unique UNIQUE (user_id, usage_date, package_name)
+);
+CREATE INDEX IF NOT EXISTS screen_time_user_date_idx ON screen_time_daily(user_id, usage_date);
+CREATE INDEX IF NOT EXISTS screen_time_date_idx ON screen_time_daily(usage_date);
+
 CREATE TABLE IF NOT EXISTS cancellation_runs (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   user_id uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -130,7 +144,7 @@ CREATE TABLE IF NOT EXISTS audit_events (
   attendance_record_id uuid,
   cancellation_run_id uuid,
   actor_user_id uuid REFERENCES users(id) ON DELETE SET NULL,
-  action text NOT NULL CHECK (action IN ('auto_cancelled','manual_cancelled','status_corrected','record_deleted','imported','admin_marked','admin_corrected','admin_viewed','admin_exported')),
+  action text NOT NULL CHECK (action IN ('auto_cancelled','manual_cancelled','status_corrected','record_deleted','imported','admin_marked','admin_corrected','admin_viewed','admin_exported','admin_screentime_exported')),
   details jsonb NOT NULL DEFAULT '{}'::jsonb,
   created_at timestamptz NOT NULL DEFAULT now()
 );
@@ -157,7 +171,7 @@ CREATE UNIQUE INDEX IF NOT EXISTS users_roll_number_unique ON users (lower(roll_
 ALTER TABLE attendance_records ADD COLUMN IF NOT EXISTS recorded_by_admin uuid REFERENCES users(id) ON DELETE SET NULL;
 ALTER TABLE audit_events ADD COLUMN IF NOT EXISTS actor_user_id uuid REFERENCES users(id) ON DELETE SET NULL;
 ALTER TABLE audit_events DROP CONSTRAINT IF EXISTS audit_events_action_check;
-ALTER TABLE audit_events ADD CONSTRAINT audit_events_action_check CHECK (action IN ('auto_cancelled','manual_cancelled','status_corrected','record_deleted','imported','admin_marked','admin_corrected','admin_viewed','admin_exported'));
+ALTER TABLE audit_events ADD CONSTRAINT audit_events_action_check CHECK (action IN ('auto_cancelled','manual_cancelled','status_corrected','record_deleted','imported','admin_marked','admin_corrected','admin_viewed','admin_exported','admin_screentime_exported'));
 ALTER TABLE attendance_records DROP CONSTRAINT IF EXISTS attendance_records_recorded_by_admin_fkey;
 ALTER TABLE attendance_records ADD CONSTRAINT attendance_records_recorded_by_admin_fkey FOREIGN KEY (recorded_by_admin) REFERENCES users(id) ON DELETE SET NULL;
 ALTER TABLE audit_events DROP CONSTRAINT IF EXISTS audit_events_actor_user_id_fkey;

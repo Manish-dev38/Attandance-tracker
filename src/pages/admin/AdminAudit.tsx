@@ -53,6 +53,7 @@ export function AdminAudit() {
           </select>
           <a className="btn btn-ghost" href="/api/admin/export/attendance.csv" target="_blank" rel="noreferrer">Attendance CSV</a>
           <a className="btn btn-ghost" href="/api/admin/export/subjects.csv" target="_blank" rel="noreferrer">Subjects CSV</a>
+          <a className="btn btn-ghost" href="/api/admin/screentime.csv" target="_blank" rel="noreferrer">Screen time CSV</a>
         </div>
       </Card>
 

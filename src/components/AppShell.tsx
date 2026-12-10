@@ -39,6 +39,7 @@ const secondary: Array<{ to: string; label: string; icon: IconName }> = [
   { to: '/planner', label: 'Exam planner', icon: 'planner' },
   { to: '/audit', label: 'Cancellation audit', icon: 'audit' },
   { to: '/backup', label: 'Backup & data', icon: 'backup' },
+  { to: '/screen-time', label: 'Screen time', icon: 'history' },
 ]
 
 const adminLink = { to: '/admin', label: 'Admin', icon: 'admin' as IconName }

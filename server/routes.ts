@@ -50,6 +50,13 @@ import {
   setPeriodTimes,
   updateSemester,
 } from './services/semesters.js'
+import {
+  adminScreenTime,
+  adminScreenTimeCsvRows,
+  adminStudentScreenTime,
+  studentScreenTime,
+  syncScreenTime,
+} from './services/screentime.js'
 import { attendanceCsv, backupJson, importAttendanceCsv, restoreBackup, subjectsCsv, toCsv } from './services/data.js'
 import {
   calculationInput,
@@ -71,6 +78,7 @@ import {
   period,
   periodTimeSchema,
   registerSchema,
+  screentimeSyncSchema,
   semesterSchema,
   subjectSchema,
   subjectPatchSchema,
@@ -207,6 +215,17 @@ api.put('/profile/roll-number', wrap(async (req, res) => {
   res.json({ user: await setOwnRollNumber(req.user!.id, input.rollNumber) })
 }))
 
+// ---------- Screen time ----------
+
+api.get('/screentime', wrap(async (req, res) => {
+  res.json(await studentScreenTime(req.user!.id))
+}))
+
+api.post('/screentime/sync', wrap(async (req, res) => {
+  const input = parse(screentimeSyncSchema, req.body)
+  res.json(await syncScreenTime(req.user!.id, input.date, input.apps))
+}))
+
 // ---------- Admin ----------
 
 api.use('/admin', requireAdmin)
@@ -280,6 +299,22 @@ api.post('/admin/mark/bulk/apply', wrap(async (req, res) => {
 
 api.get('/admin/audit', wrap(async (req, res) => {
   res.json({ events: await adminAudit() })
+}))
+
+api.get('/admin/screentime', wrap(async (req, res) => {
+  res.json({ students: await adminScreenTime() })
+}))
+
+api.get('/admin/screentime/:id', wrap(async (req, res) => {
+  const { id } = parse(idParam, req.params)
+  res.json(await adminStudentScreenTime(id))
+}))
+
+api.get('/admin/screentime.csv', wrap(async (req, res) => {
+  await logAdminEvent(req.user!.id, null, 'admin_screentime_exported', { type: 'screen-time' })
+  res.setHeader('Content-Type', 'text/csv; charset=utf-8')
+  res.setHeader('Content-Disposition', 'attachment; filename="attendwise-screentime.csv"')
+  res.send(toCsv(await adminScreenTimeCsvRows()))
 }))
 
 api.get('/admin/export/attendance.csv', wrap(async (req, res) => {

@@ -467,4 +467,48 @@ SAT 1=PPL 2=CN 3-4="Flutter LAB(124)" 5=DevOps 6=DAA 7=LIB!`
     const bulk = ok(await call('/admin/mark/bulk/apply', { method: 'POST', cookie: adminCookie, body: bulkPayload }))
     assert.ok(bulk.created.length >= 7, JSON.stringify(bulk).slice(0, 600))
   })
+
+  await t.test('screen time: sync, student view, admin totals and 30-day retention', async () => {
+    const { adminCookie, studentId } = adminFixtures
+    const date = '2026-12-10'
+    const apps = [
+      { packageName: 'com.instagram.android', appLabel: 'Instagram', minutes: 45 },
+      { packageName: 'com.android.chrome', appLabel: 'Chrome', minutes: 15 },
+    ]
+    ok(await call('/screentime/sync', { method: 'POST', cookie: primaryCookie, body: { date, apps } }))
+    const mine = ok(await call('/screentime', { cookie: primaryCookie }))
+    assert.equal(mine.totalMinutes, 60)
+    assert.equal(mine.apps.length, 2)
+    assert.equal(mine.shared, true)
+    assert.equal(mine.trend[6].minutes, 60)
+
+    ok(await call('/screentime/sync', {
+      method: 'POST',
+      cookie: primaryCookie,
+      body: { date, apps: [{ packageName: 'com.instagram.android', appLabel: 'Instagram', minutes: 30 }] },
+    }))
+    const afterUpsert = ok(await call('/screentime', { cookie: primaryCookie }))
+    assert.equal(afterUpsert.totalMinutes, 30)
+    assert.equal(afterUpsert.apps.length, 1)
+
+    const adminList = ok(await call('/admin/screentime', { cookie: adminCookie })).students
+    const mineAdmin = adminList.find((s: any) => s.userId === studentId)
+    assert.equal(mineAdmin.shared, true)
+    assert.equal(mineAdmin.todayMinutes, 30)
+    const adminDetail = ok(await call(`/admin/screentime/${studentId}`, { cookie: adminCookie }))
+    assert.ok(adminDetail.days.some((d: any) => d.date === date && d.minutes === 30))
+
+    const csv = ok(await call('/admin/screentime.csv', { cookie: adminCookie }))
+    assert.match(csv, /com.instagram.android/)
+    const audit = ok(await call('/admin/audit', { cookie: adminCookie })).events
+    assert.ok(audit.some((e: any) => e.action === 'admin_screentime_exported'))
+
+    ok(await call('/screentime/sync', {
+      method: 'POST',
+      cookie: primaryCookie,
+      body: { date: '2025-01-01', apps: [{ packageName: 'com.old.app', appLabel: 'Old', minutes: 99 }] },
+    }))
+    const pruned = ok(await call(`/admin/screentime/${studentId}`, { cookie: adminCookie }))
+    assert.equal(pruned.days.some((d: any) => d.date === '2025-01-01'), false)
+  })
 })

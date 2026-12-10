@@ -18,11 +18,16 @@ export function AdminStudent() {
   const [error, setError] = useState('')
   const [roll, setRoll] = useState('')
   const [notice, setNotice] = useState('')
+  const [screenTime, setScreenTime] = useState<{ shared: boolean; days: Array<{ date: string; minutes: number }> } | null>(null)
 
   const load = useCallback(async () => {
     try {
-      const data = await api<Detail>(`/admin/students/${id}`)
+      const [data, time] = await Promise.all([
+        api<Detail>(`/admin/students/${id}`),
+        api<{ shared: boolean; days: Array<{ date: string; minutes: number }> }>(`/admin/screentime/${id}`),
+      ])
       setDetail(data)
+      setScreenTime(time)
       setRoll(data.student.roll_number ?? '')
     } catch (e) { setError(e instanceof Error ? e.message : 'Could not load student') }
   }, [id])
@@ -77,6 +82,20 @@ export function AdminStudent() {
           </div>
         )}
       </section>
+
+      <Card>
+        <h2 className="mb-3 font-semibold">Screen time</h2>
+        {!screenTime?.shared ? <p className="text-sm muted">Not shared.</p> : (
+          <div className="divide-y divide-line">
+            {screenTime.days.map((day) => (
+              <div key={day.date} className="flex justify-between py-2 text-sm">
+                <span>{formatDateKey(day.date)}</span>
+                <span className="muted">{Math.floor(day.minutes / 60)}h {day.minutes % 60}m</span>
+              </div>
+            ))}
+          </div>
+        )}
+      </Card>
 
       <Card>
         <h2 className="mb-3 font-semibold">Attendance history</h2>

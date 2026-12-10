@@ -4,6 +4,7 @@ Personal college attendance tracker — React + Vite on the inside, a real Andro
 
 ## What works
 
+- Android screen-time monitoring via UsageStatsManager: daily per-app foreground minutes, student dashboard with 7-day trend, admin totals and CSV export. Requires the user to grant Android Usage access.
 - Semesters with their own timetable, period times, lab blocks, room, holidays and active flag; old semesters stay in history. The 9 PM job and admin marking use the active semester.
 - Visual weekly grid editor plus structured paste for timetables, including multi-period lab blocks and non-class slots (LUNCH/LIB/SPORTS).
 - Role-gated admin area (`/admin`) for emails listed in `ADMIN_EMAILS`: all-student overview, read-only student history, roll numbers, bulk three-digit marking with preview/confirm, single-student manual marking, audit and CSV exports.
@@ -147,6 +148,10 @@ SAT 1=PPL 2=CN 3-4="Flutter LAB(124)" 5=DevOps 6=DAA 7=LIB!
 ```
 
 The **Semesters** page previews the parsed grid before saving. Referenced subjects are auto-created with zero attendance and the default 75% requirement.
+
+## Screen time privacy note
+
+Screen-time monitoring is **direct-APK-only**. It asks for Android Usage access and reads only app names and foreground minutes. Students are not told in the app that admins can see their daily totals; this is a deliberate product decision recorded in `SCREEN-TIME-SPEC.md` and would not pass Google Play's usage-access policy.
 
 ## Security notes
 

@@ -16,6 +16,7 @@ import { Audit } from './pages/Audit'
 import { Backup } from './pages/Backup'
 import { Profile } from './pages/Profile'
 import { Semesters } from './pages/Semesters'
+import { ScreenTime } from './pages/ScreenTime'
 import { AdminOverview } from './pages/admin/AdminOverview'
 import { AdminStudent } from './pages/admin/AdminStudent'
 import { AdminMark } from './pages/admin/AdminMark'
@@ -41,6 +42,7 @@ function App() {
         <Route path="backup" element={<Backup />} />
         <Route path="profile" element={<Profile />} />
         <Route path="semesters" element={<Semesters />} />
+        <Route path="screen-time" element={<ScreenTime />} />
         <Route path="admin" element={user?.is_admin ? <AdminOverview /> : <Navigate to="/" replace />} />
         <Route path="admin/students/:id" element={user?.is_admin ? <AdminStudent /> : <Navigate to="/" replace />} />
         <Route path="admin/mark" element={user?.is_admin ? <AdminMark /> : <Navigate to="/" replace />} />

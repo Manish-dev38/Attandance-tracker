@@ -73,6 +73,15 @@ export const periodTimeSchema = z.object({
 
 export const pasteSchema = z.object({ text: z.string().min(1) })
 
+export const screentimeSyncSchema = z.object({
+  date: dateKey,
+  apps: z.array(z.object({
+    packageName: z.string().trim().min(1).max(200),
+    appLabel: z.string().trim().min(1).max(120),
+    minutes: z.number().int().min(0).max(1440),
+  })).max(300),
+})
+
 export const holidaySchema = z.object({
   holidayDate: dateKey,
   description: z.string().trim().max(160).default(''),
