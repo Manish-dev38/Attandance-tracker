@@ -11,6 +11,15 @@ export interface UsageApp {
 export async function syncScreenTime(userId: string, date: string, apps: UsageApp[]) {
   const cutoff = addDaysToKey(istDateKey(), -30)
   await transaction(async (client) => {
+    const packages = apps.map((app) => app.packageName)
+    if (packages.length) {
+      await client.query(
+        `DELETE FROM screen_time_daily WHERE user_id=$1 AND usage_date=$2 AND package_name <> ALL($3::text[])`,
+        [userId, date, packages],
+      )
+    } else {
+      await client.query('DELETE FROM screen_time_daily WHERE user_id=$1 AND usage_date=$2', [userId, date])
+    }
     for (const app of apps) {
       await client.query(
         `INSERT INTO screen_time_daily (user_id, usage_date, package_name, app_label, minutes)
