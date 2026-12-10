@@ -16,6 +16,7 @@ const labels: Record<string, string> = {
   admin_corrected: 'Roll number / record corrected',
   admin_viewed: 'Student history viewed',
   admin_exported: 'Data exported',
+  admin_screentime_exported: 'Screen time exported',
 }
 
 export function AdminAudit() {

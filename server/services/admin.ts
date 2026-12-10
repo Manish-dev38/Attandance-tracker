@@ -334,7 +334,7 @@ export async function adminAudit() {
      FROM audit_events a
      LEFT JOIN users actor ON actor.id=a.actor_user_id
      LEFT JOIN users student ON student.id=a.user_id
-     WHERE a.action IN ('admin_marked','admin_corrected','admin_viewed','admin_exported')
+     WHERE a.action IN ('admin_marked','admin_corrected','admin_viewed','admin_exported','admin_screentime_exported')
      ORDER BY a.created_at DESC LIMIT 200`,
   )
 }
