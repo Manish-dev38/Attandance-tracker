@@ -1,4 +1,4 @@
-import { JWT } from 'google-auth-library'
+import { JWT, OAuth2Client } from 'google-auth-library'
 import { istDateKey } from '../../shared/time.js'
 import { query } from '../db.js'
 
@@ -48,20 +48,30 @@ export async function buildFullBackup() {
 
 class GoogleDriveClient implements DriveClient {
   private folderId = process.env.GOOGLE_DRIVE_FOLDER_ID ?? ''
-  private jwt: JWT | null = null
+  private client: JWT | OAuth2Client | null = null
 
   private auth() {
-    if (!this.jwt) {
-      const raw = process.env.GOOGLE_SERVICE_ACCOUNT_JSON
-      if (!raw || !this.folderId) throw new Error('Google Drive backup is not configured')
-      const credentials = JSON.parse(raw) as { client_email: string; private_key: string }
-      this.jwt = new JWT({
-        email: credentials.client_email,
-        key: credentials.private_key,
-        scopes: ['https://www.googleapis.com/auth/drive.file'],
-      })
+    if (!this.client) {
+      if (!this.folderId) throw new Error('Google Drive backup is not configured')
+      const refreshToken = process.env.GOOGLE_OAUTH_REFRESH_TOKEN
+      const clientId = process.env.GOOGLE_OAUTH_CLIENT_ID
+      const clientSecret = process.env.GOOGLE_OAUTH_CLIENT_SECRET
+      if (refreshToken && clientId && clientSecret) {
+        const oauth = new OAuth2Client(clientId, clientSecret)
+        oauth.setCredentials({ refresh_token: refreshToken })
+        this.client = oauth
+      } else {
+        const raw = process.env.GOOGLE_SERVICE_ACCOUNT_JSON
+        if (!raw) throw new Error('Google Drive backup is not configured')
+        const credentials = JSON.parse(raw) as { client_email: string; private_key: string }
+        this.client = new JWT({
+          email: credentials.client_email,
+          key: credentials.private_key,
+          scopes: ['https://www.googleapis.com/auth/drive.file'],
+        })
+      }
     }
-    return this.jwt
+    return this.client
   }
 
   private async token() {
