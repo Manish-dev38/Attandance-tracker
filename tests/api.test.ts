@@ -1,5 +1,6 @@
 import 'dotenv/config'
 import assert from 'node:assert/strict'
+import { istDateKey } from '../shared/time'
 import test from 'node:test'
 import type { AddressInfo } from 'node:net'
 
@@ -470,7 +471,7 @@ SAT 1=PPL 2=CN 3-4="Flutter LAB(124)" 5=DevOps 6=DAA 7=LIB!`
 
   await t.test('screen time: sync, student view, admin totals and 30-day retention', async () => {
     const { adminCookie, studentId } = adminFixtures
-    const date = '2026-12-10'
+    const date = istDateKey()
     const apps = [
       { packageName: 'com.instagram.android', appLabel: 'Instagram', minutes: 45 },
       { packageName: 'com.android.chrome', appLabel: 'Chrome', minutes: 15 },
