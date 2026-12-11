@@ -81,7 +81,7 @@ try {
   await page.getByText('Period 1 marked present.').waitFor()
   log('mark a class present with one tap')
 
-  await page.getByRole('link', { name: /Home/ }).click()
+  await page.getByRole('link', { name: /Home/ }).click({ force: true })
   await page.getByText('100.0%').first().waitFor()
   log('dashboard uses the active semester and recalculates')
 

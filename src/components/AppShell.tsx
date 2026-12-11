@@ -114,7 +114,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         <main className="mx-auto w-full max-w-5xl px-4 pb-28 pt-5 lg:pb-10 lg:pt-8">{children}</main>
       </div>
 
-      <nav className="safe-bottom fixed inset-x-0 bottom-0 z-40 flex border-t border-line bg-panel/95 backdrop-blur lg:hidden">
+      <nav className="safe-bottom fixed inset-x-0 bottom-0 z-40 flex border-t border-line bg-panel lg:hidden">
         {primary.map((item) => (
           <NavLink
             key={item.to}

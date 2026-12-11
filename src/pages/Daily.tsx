@@ -67,14 +67,18 @@ export function Daily() {
     try {
       setDay(await api<DayOverview>(`/attendance/day?date=${date}`))
       setError('')
-      const saved = Number(localStorage.getItem(SCROLL_KEY) ?? 0)
-      if (saved > 0) requestAnimationFrame(() => window.scrollTo(0, saved))
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Unable to load this day')
     } finally { setRefreshing(false) }
   }, [date])
 
   useEffect(() => { void load() }, [date, tick]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    if (!day || day.date !== date) return
+    const saved = Number(localStorage.getItem(SCROLL_KEY) ?? 0)
+    if (saved > 0) requestAnimationFrame(() => window.scrollTo(0, saved))
+  }, [date, day?.date]) // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     const onScroll = () => localStorage.setItem(SCROLL_KEY, String(window.scrollY))
