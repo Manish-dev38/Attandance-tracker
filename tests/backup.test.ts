@@ -38,10 +38,10 @@ test('full backup contains data but no credentials', async () => {
 })
 
 test('automated backup uploads, audits and prunes beyond 150 files', async () => {
-  const old = Array.from({ length: 160 }, (_, i) => ({
+  const old = [{ id: 'duplicate', name: 'attendwise-backup-2026-12-11.json' }, ...Array.from({ length: 160 }, (_, i) => ({
     id: `old-${i}`,
     name: `attendwise-backup-2025-01-${String((i % 28) + 1).padStart(2, '0')}.json`,
-  }))
+  }))]
   const drive = stubDrive(old)
   const result = await runAutomatedBackup(drive, '2026-12-11')
   assert.equal(result.ok, true)

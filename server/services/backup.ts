@@ -143,6 +143,10 @@ export async function runAutomatedBackup(client: DriveClient = getDriveClient(),
     const data = await buildFullBackup()
     const content = JSON.stringify(data)
     const name = buildFileName(date)
+    const existing = await client.list()
+    for (const duplicate of existing.filter((item) => item.name === name)) {
+      await client.remove(duplicate.id)
+    }
     const file = await client.upload(name, content)
     const files = await client.list()
     let deleted = 0
