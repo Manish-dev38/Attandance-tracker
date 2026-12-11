@@ -42,12 +42,11 @@ Extend the existing Vercel cron so the 16:30 UTC (10:00 PM IST) run performs bot
 
 ### Google Drive storage
 
-- Use a Google Cloud service account with the Drive API enabled.
-- Store the service account JSON as a sensitive Vercel environment variable; store the shared folder ID separately.
-- The user shares a dedicated Drive folder with the service account email as Editor.
-- Upload with the Drive REST API using a service-account JWT access token.
+- Use a Google OAuth **user refresh token** for `mk4471071@gmail.com`, authorized once through the `scripts/google-oauth.mjs` helper with the Drive scope.
+- Store `GOOGLE_OAUTH_CLIENT_ID`, `GOOGLE_OAUTH_CLIENT_SECRET` and `GOOGLE_OAUTH_REFRESH_TOKEN` as sensitive Vercel environment variables; store the folder ID separately.
+- The user's Google account owns or has Editor access to the dedicated Drive folder.
+- Upload with the Drive REST API using a refreshed OAuth access token. A service-account JWT path remains as a fallback for Shared Drive setups, but personal My Drive does not allow service-account uploads.
 - On each run, list backup files in that folder, sort by name descending, delete files beyond the newest 150.
-- No per-user OAuth consent is involved.
 
 ### Admin UI and API
 
@@ -89,7 +88,7 @@ A good test exercises externally observable behavior through the real API and da
 
 ## Further Notes
 
-- This feature requires the owner to create a Google Cloud project, enable the Drive API, create a service account key, create a Drive folder and share it with the service account email.
-- The service account can only see files in the shared folder, which limits blast radius.
+- This feature requires a Google Cloud OAuth client (Testing mode with the owner's Gmail as test user), a one-time refresh token, and a Drive folder visible to that Google account.
+- Google service accounts have no personal My Drive storage quota; OAuth user authorization is used instead.
 - The deployed Vercel project is not Git-linked; a manual redeploy is required.
 - No glossary or ADRs exist; no domain vocabulary was available to reuse.
