@@ -8,7 +8,7 @@
     { "source": "/((?!api/).*)", "destination": "/index.html" }
   ],
   "crons": [
-    { "path": "/api/cron/auto-cancel", "schedule": "0 16 * * *" },
+    { "path": "/api/cron/daily-job", "schedule": "30 16 * * *" },
     { "path": "/api/cron/auto-cancel", "schedule": "0 1 * * *" }
   ]
 }

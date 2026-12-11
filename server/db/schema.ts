@@ -144,7 +144,7 @@ CREATE TABLE IF NOT EXISTS audit_events (
   attendance_record_id uuid,
   cancellation_run_id uuid,
   actor_user_id uuid REFERENCES users(id) ON DELETE SET NULL,
-  action text NOT NULL CHECK (action IN ('auto_cancelled','manual_cancelled','status_corrected','record_deleted','imported','admin_marked','admin_corrected','admin_viewed','admin_exported','admin_screentime_exported')),
+  action text NOT NULL CHECK (action IN ('auto_cancelled','manual_cancelled','status_corrected','record_deleted','imported','admin_marked','admin_corrected','admin_viewed','admin_exported','admin_screentime_exported','automated_backup_created','automated_backup_failed','admin_backup_downloaded')),
   details jsonb NOT NULL DEFAULT '{}'::jsonb,
   created_at timestamptz NOT NULL DEFAULT now()
 );
@@ -171,7 +171,7 @@ CREATE UNIQUE INDEX IF NOT EXISTS users_roll_number_unique ON users (lower(roll_
 ALTER TABLE attendance_records ADD COLUMN IF NOT EXISTS recorded_by_admin uuid REFERENCES users(id) ON DELETE SET NULL;
 ALTER TABLE audit_events ADD COLUMN IF NOT EXISTS actor_user_id uuid REFERENCES users(id) ON DELETE SET NULL;
 ALTER TABLE audit_events DROP CONSTRAINT IF EXISTS audit_events_action_check;
-ALTER TABLE audit_events ADD CONSTRAINT audit_events_action_check CHECK (action IN ('auto_cancelled','manual_cancelled','status_corrected','record_deleted','imported','admin_marked','admin_corrected','admin_viewed','admin_exported','admin_screentime_exported'));
+ALTER TABLE audit_events ADD CONSTRAINT audit_events_action_check CHECK (action IN ('auto_cancelled','manual_cancelled','status_corrected','record_deleted','imported','admin_marked','admin_corrected','admin_viewed','admin_exported','admin_screentime_exported','automated_backup_created','automated_backup_failed','admin_backup_downloaded'));
 ALTER TABLE attendance_records DROP CONSTRAINT IF EXISTS attendance_records_recorded_by_admin_fkey;
 ALTER TABLE attendance_records ADD CONSTRAINT attendance_records_recorded_by_admin_fkey FOREIGN KEY (recorded_by_admin) REFERENCES users(id) ON DELETE SET NULL;
 ALTER TABLE audit_events DROP CONSTRAINT IF EXISTS audit_events_actor_user_id_fkey;

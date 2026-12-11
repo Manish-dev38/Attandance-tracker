@@ -2,6 +2,8 @@ import { useEffect, useState } from 'react'
 import { api } from '../../lib/api'
 import { Card, ErrorBanner, Spinner } from '../../components/ui'
 
+interface Backup { id: string; name: string; date: string; size?: number }
+
 interface Event {
   id: string
   action: string
@@ -17,17 +19,27 @@ const labels: Record<string, string> = {
   admin_viewed: 'Student history viewed',
   admin_exported: 'Data exported',
   admin_screentime_exported: 'Screen time exported',
+  automated_backup_created: 'Automated backup created',
+  automated_backup_failed: 'Automated backup failed',
+  admin_backup_downloaded: 'Backup downloaded',
 }
 
 export function AdminAudit() {
   const [events, setEvents] = useState<Event[]>([])
+  const [backups, setBackups] = useState<Backup[]>([])
   const [filter, setFilter] = useState('all')
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
 
   useEffect(() => {
-    api<{ events: Event[] }>('/admin/audit')
-      .then((r) => setEvents(r.events))
+    Promise.all([
+      api<{ events: Event[] }>('/admin/audit'),
+      api<{ backups: Backup[] }>('/admin/backups'),
+    ])
+      .then(([auditResult, backupResult]) => {
+        setEvents(auditResult.events)
+        setBackups(backupResult.backups)
+      })
       .catch((e) => setError(e.message))
       .finally(() => setLoading(false))
   }, [])
@@ -56,6 +68,20 @@ export function AdminAudit() {
           <a className="btn btn-ghost" href="/api/admin/export/subjects.csv" target="_blank" rel="noreferrer">Subjects CSV</a>
           <a className="btn btn-ghost" href="/api/admin/screentime.csv" target="_blank" rel="noreferrer">Screen time CSV</a>
         </div>
+      </Card>
+
+      <Card>
+        <h2 className="mb-3 font-semibold">Automated backups</h2>
+        {backups.length === 0 ? <p className="text-sm muted">No automated backups yet. The job runs daily at 10:00 PM IST.</p> : (
+          <div className="divide-y divide-line">
+            {backups.slice(0, 30).map((backup) => (
+              <div key={backup.id} className="flex items-center justify-between gap-2 py-2 text-sm">
+                <span>{backup.date}</span>
+                <a className="text-xs font-semibold text-accent" href={`/api/admin/backups/${backup.id}`} target="_blank" rel="noreferrer">Download</a>
+              </div>
+            ))}
+          </div>
+        )}
       </Card>
 
       {loading ? <Spinner /> : shown.length === 0 ? (

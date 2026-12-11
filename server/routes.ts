@@ -50,6 +50,7 @@ import {
   setPeriodTimes,
   updateSemester,
 } from './services/semesters.js'
+import { downloadAutomatedBackup, listAutomatedBackups, runAutomatedBackup } from './services/backup.js'
 import {
   adminScreenTime,
   adminScreenTimeCsvRows,
@@ -204,6 +205,21 @@ const cronHandler: RequestHandler = wrap(async (req, res) => {
 api.get('/cron/auto-cancel', cronHandler)
 api.post('/cron/auto-cancel', cronHandler)
 
+const dailyJobHandler: RequestHandler = wrap(async (req, res) => {
+  const secret = process.env.CRON_SECRET
+  const provided = (req.headers.authorization ?? '').replace(/^Bearer\s+/i, '') || String(req.query.secret ?? '')
+  if (!secret || provided !== secret) {
+    res.status(401).json({ error: 'Unauthorized' })
+    return
+  }
+  const cancellation = await runCatchup('cron')
+  const backup = await runAutomatedBackup()
+  res.json({ cancellation, backup })
+})
+
+api.get('/cron/daily-job', dailyJobHandler)
+api.post('/cron/daily-job', dailyJobHandler)
+
 api.use(requireAuth)
 
 const rollNumberSchema = z.object({
@@ -308,6 +324,18 @@ api.get('/admin/screentime', wrap(async (req, res) => {
 api.get('/admin/screentime/:id', wrap(async (req, res) => {
   const { id } = parse(idParam, req.params)
   res.json(await adminStudentScreenTime(id))
+}))
+
+api.get('/admin/backups', wrap(async (_req, res) => {
+  res.json({ backups: await listAutomatedBackups() })
+}))
+
+api.get('/admin/backups/:id', wrap(async (req, res) => {
+  const { id } = parse(idParam, req.params)
+  const content = await downloadAutomatedBackup(id)
+  await logAdminEvent(req.user!.id, null, 'admin_backup_downloaded', { backupId: id })
+  res.setHeader('Content-Type', 'application/json; charset=utf-8')
+  res.send(content)
 }))
 
 api.get('/admin/screentime.csv', wrap(async (req, res) => {
