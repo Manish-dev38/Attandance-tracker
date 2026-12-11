@@ -13,45 +13,87 @@ const statusStyle: Record<Status, string> = {
   Cancelled: 'border-warn/40 bg-warn/10 text-warn',
 }
 
+const DATE_KEY = 'attendwise.day.date'
+const SCROLL_KEY = 'attendwise.day.scroll'
+
+function withStatus(day: DayOverview, periodNumber: number, status: Status): DayOverview {
+  const items = day.items.map((item) =>
+    item.periodNumber === periodNumber
+      ? { ...item, status, cancellationSource: null, recordId: item.recordId ?? `pending-${periodNumber}` }
+      : item,
+  )
+  const present = items.filter((i) => i.status === 'Present').length
+  const absent = items.filter((i) => i.status === 'Absent').length
+  const cancelled = items.filter((i) => i.status === 'Cancelled').length
+  const unmarked = items.filter((i) => i.scheduled && i.status === null).length
+  return {
+    ...day,
+    items,
+    counts: { ...day.counts, present, absent, cancelled, unmarked, recorded: present + absent + cancelled },
+    missingPeriods: items.filter((i) => i.scheduled && i.status === null).map((i) => i.periodNumber),
+  }
+}
+
 export function Daily() {
-  const [date, setDate] = useState(istDateKey())
+  const [date, setDate] = useState(() => localStorage.getItem(DATE_KEY) || istDateKey())
   const [day, setDay] = useState<DayOverview | null>(null)
   const [subjects, setSubjects] = useState<Subject[]>([])
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
   const [created, setCreated] = useState<Array<{ date: string; periodNumber: number; subjectName: string }>>([])
   const [busy, setBusy] = useState(false)
+  const [refreshing, setRefreshing] = useState(false)
   const [closeOpen, setCloseOpen] = useState(false)
   const [addOpen, setAddOpen] = useState(false)
   const [form, setForm] = useState({ subjectId: '', periodNumber: 1, status: 'Present' as Status })
   const tick = useRefresh()
 
+  useEffect(() => { localStorage.setItem(DATE_KEY, date) }, [date])
+
+  useEffect(() => {
+    let alive = true
+    api<{ subjects: Subject[] }>('/subjects')
+      .then((r) => {
+        if (!alive) return
+        setSubjects(r.subjects)
+        setForm((f) => f.subjectId ? f : { ...f, subjectId: r.subjects[0]?.id ?? '' })
+      })
+      .catch((e) => { if (alive) setError(e.message) })
+    return () => { alive = false }
+  }, [])
+
   const load = useCallback(async () => {
-    setError('')
+    setRefreshing(true)
     try {
-      const [d, s] = await Promise.all([
-        api<DayOverview>(`/attendance/day?date=${date}`),
-        api<{ subjects: Subject[] }>('/subjects'),
-      ])
-      setDay(d)
-      setSubjects(s.subjects)
-      if (!form.subjectId && s.subjects.length) setForm((f) => ({ ...f, subjectId: s.subjects[0].id }))
+      setDay(await api<DayOverview>(`/attendance/day?date=${date}`))
+      setError('')
+      const saved = Number(localStorage.getItem(SCROLL_KEY) ?? 0)
+      if (saved > 0) requestAnimationFrame(() => window.scrollTo(0, saved))
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Unable to load this day')
-    }
-  }, [date, form.subjectId])
+    } finally { setRefreshing(false) }
+  }, [date])
 
   useEffect(() => { void load() }, [date, tick]) // eslint-disable-line react-hooks/exhaustive-deps
 
+  useEffect(() => {
+    const onScroll = () => localStorage.setItem(SCROLL_KEY, String(window.scrollY))
+    window.addEventListener('scroll', onScroll, { passive: true })
+    return () => window.removeEventListener('scroll', onScroll)
+  }, [])
+
   async function mark(periodNumber: number, status: Status, subjectId: string | null) {
     if (!subjectId) return
-    setBusy(true)
+    const snapshot = day
+    setDay((current) => current ? withStatus(current, periodNumber, status) : current)
     setNotice(''); setCreated([])
     try {
       await post('/attendance', { subjectId, attendanceDate: date, periodNumber, status })
-      await load()
       setNotice(`Period ${periodNumber} marked ${status.toLowerCase()}.`)
-    } catch (e) { setError(e instanceof Error ? e.message : 'Could not save') } finally { setBusy(false) }
+    } catch (e) {
+      setDay(snapshot)
+      setError(e instanceof Error ? e.message : 'Could not save')
+    }
   }
 
   async function closeDay() {
@@ -97,6 +139,7 @@ export function Daily() {
           <input type="date" className="field w-auto" value={date} onChange={(e) => setDate(e.target.value)} />
           <button className="btn btn-ghost px-3" onClick={() => setDate(addDaysToKey(date, 1))} aria-label="Next day">→</button>
           <button className="btn btn-ghost text-xs" onClick={() => setDate(istDateKey())}>Today</button>
+          <button className="btn btn-ghost px-3" onClick={() => void load()} aria-label="Refresh day" disabled={refreshing}>↻</button>
         </div>
       </div>
 
@@ -110,6 +153,7 @@ export function Daily() {
 
       {!day ? <Spinner /> : (
         <>
+          {refreshing && <p className="text-center text-[11px] muted">Updating…</p>}
           <Card>
             <div className="mb-3 flex items-center justify-between">
               <h2 className="font-semibold">{formatDateKey(date)}</h2>

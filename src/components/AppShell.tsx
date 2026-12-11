@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { NavLink, useLocation, useNavigate } from 'react-router-dom'
 import { useAuth } from '../lib/auth'
 import { post } from '../lib/api'
@@ -63,6 +63,17 @@ export function AppShell({ children }: { children: ReactNode }) {
   const navigate = useNavigate()
   const links = user?.is_admin ? [...secondary, adminLink] : secondary
   const inMenu = links.some((item) => location.pathname.startsWith(item.to))
+
+  useEffect(() => {
+    const saved = localStorage.getItem('attendwise.route')
+    if (saved && saved !== '/' && location.pathname === '/') navigate(saved, { replace: true })
+    // Restore only on first mount; later navigation is saved below.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
+  useEffect(() => {
+    localStorage.setItem('attendwise.route', `${location.pathname}${location.search}`)
+  }, [location.pathname, location.search])
 
   async function logout() {
     await post('/auth/logout', {}).catch(() => {})
